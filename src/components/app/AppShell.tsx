@@ -14,6 +14,7 @@ import { logoutAction } from "@/features/auth/actions";
 import { ActiveWorkoutBanner } from "./ActiveWorkoutBanner";
 import { AppBottomNavigation } from "./AppBottomNavigation";
 import { AppDesktopNavigation } from "./AppDesktopNavigation";
+import { AppPageTabs } from "./AppPageTabs";
 import { FormStatusIconButton } from "./FormStatusButtons";
 import { UserTimeZoneSync } from "./UserTimeZoneSync";
 
@@ -39,8 +40,9 @@ export function AppShell({
     <Box sx={{ minHeight: "100dvh", color: "text.primary" }}>
       <UserTimeZoneSync initialTimeZone={userTimeZone} />
 
-      {/* "app-chrome" is hidden while the workout screen is open. */}
-      <AppBar className="app-chrome" position="sticky" elevation={0}>
+      {/* Redesigned pages hide what they do not need: the workout screen all of
+          "app-chrome", Today the "app-header" row (and on phones the then empty "app-bar"). */}
+      <AppBar className="app-chrome app-bar" position="sticky" elevation={0}>
         <Container
           maxWidth={false}
           sx={{
@@ -51,6 +53,7 @@ export function AppShell({
           }}
         >
           <Toolbar
+            className="app-header"
             disableGutters
             sx={{
               minHeight: 76,
@@ -113,6 +116,7 @@ export function AppShell({
           mx: "auto",
         }}
       >
+        <AppPageTabs />
         <ActiveWorkoutBanner activeWorkoutHref={activeWorkoutHref} />
       </Container>
 

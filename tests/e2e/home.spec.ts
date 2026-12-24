@@ -4,7 +4,7 @@ import { getE2ECredentials, loginAsE2EUser } from "./support/auth";
 import { resetE2EUserData } from "./support/data";
 
 test.describe("home", () => {
-  test("shows shortcut cards when the user has no active plan or open workout", async ({
+  test("shows where to begin when the user has no active plan or open workout", async ({
     page,
   }) => {
     const credentials = getE2ECredentials();
@@ -13,38 +13,41 @@ test.describe("home", () => {
     await loginAsE2EUser(page, credentials);
     await page.goto("/");
 
-    await expect(
-      page.getByRole("heading", { name: "Welcome back.", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        "Start by creating exercises, building a workout template, or planning your next block.",
-      ),
-    ).toBeVisible();
-
     const main = page.getByRole("main");
 
     await expect(
-      main.getByRole("link", {
-        name: /Exercises Create your exercise library first\./,
-      }),
+      main.getByRole("heading", { name: "Welcome", exact: true }),
     ).toBeVisible();
     await expect(
-      main.getByRole("link", {
-        name: /Workout templates Build a reusable workout and start training\./,
-      }),
+      main.getByRole("link", { name: "Add exercises" }),
     ).toBeVisible();
     await expect(
-      main.getByRole("link", {
-        name: /Plans Schedule a multi-week block around your templates\./,
-      }),
+      main.getByRole("link", { name: "Build a workout" }),
+    ).toBeVisible();
+    await expect(
+      main.getByRole("link", { name: "Plan your weeks" }),
     ).toBeVisible();
 
     await expect(
-      page.getByRole("button", { name: "Continue workout" }),
+      main.getByRole("button", { name: "Start workout" }),
     ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Open active plan" }),
-    ).toHaveCount(0);
+    await expect(main.getByRole("link", { name: "Continue" })).toHaveCount(0);
+  });
+
+  test("reaches every section from the main navigation", async ({ page }) => {
+    await loginAsE2EUser(page, getE2ECredentials());
+    await page.goto("/");
+
+    const navigation = page.getByRole("navigation", { name: "Main" });
+    const tabs = page.getByRole("navigation", { name: "Section" });
+
+    await navigation.getByRole("link", { name: "Library" }).click();
+    await expect(page).toHaveURL("/workouts");
+    await tabs.getByRole("link", { name: "Exercises" }).click();
+    await expect(page).toHaveURL("/exercises");
+    await navigation.getByRole("link", { name: "Progress" }).click();
+    await expect(page).toHaveURL("/history");
+    await tabs.getByRole("link", { name: "Stats" }).click();
+    await expect(page).toHaveURL("/statistics");
   });
 });

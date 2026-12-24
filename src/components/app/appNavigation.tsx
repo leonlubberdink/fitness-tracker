@@ -1,67 +1,75 @@
+import CalendarMonthRounded from "@mui/icons-material/CalendarMonthRounded";
 import FitnessCenterRounded from "@mui/icons-material/FitnessCenterRounded";
-import EventNoteRounded from "@mui/icons-material/EventNoteRounded";
-import HistoryRounded from "@mui/icons-material/HistoryRounded";
-import HomeRounded from "@mui/icons-material/HomeRounded";
-import InsightsRounded from "@mui/icons-material/InsightsRounded";
-import LibraryBooksRounded from "@mui/icons-material/LibraryBooksRounded";
+import ScheduleRounded from "@mui/icons-material/ScheduleRounded";
+import ShowChartRounded from "@mui/icons-material/ShowChartRounded";
+
+type AppNavTab = {
+  label: string;
+  href: string;
+};
 
 export type AppNavItem = {
   value: string;
   label: string;
-  desktopLabel?: string;
   href: string;
-  icon: typeof HomeRounded;
+  icon: typeof ScheduleRounded;
   matches: (pathname: string) => boolean;
+  /** Pages that share this item, shown as tabs at the top of each. */
+  tabs?: AppNavTab[];
 };
 
 export const primaryAppNavItems: AppNavItem[] = [
   {
-    value: "home",
+    value: "today",
     label: "Today",
     href: "/",
-    icon: HomeRounded,
+    icon: ScheduleRounded,
     matches: (pathname) => pathname === "/",
   },
   {
-    value: "plans",
-    label: "Plans",
+    value: "plan",
+    label: "Plan",
     href: "/plans",
-    icon: EventNoteRounded,
+    icon: CalendarMonthRounded,
     matches: (pathname) => pathname.startsWith("/plans"),
   },
   {
-    value: "workouts",
-    label: "Workouts",
+    value: "library",
+    label: "Library",
     href: "/workouts",
     icon: FitnessCenterRounded,
-    matches: (pathname) => pathname.startsWith("/workouts"),
+    matches: (pathname) =>
+      pathname.startsWith("/workouts") || pathname.startsWith("/exercises"),
+    tabs: [
+      { label: "Workouts", href: "/workouts" },
+      { label: "Exercises", href: "/exercises" },
+    ],
   },
   {
-    value: "exercises",
-    label: "Exercises",
-    href: "/exercises",
-    icon: LibraryBooksRounded,
-    matches: (pathname) => pathname.startsWith("/exercises"),
-  },
-  {
-    value: "statistics",
-    label: "Stats",
-    desktopLabel: "Statistics",
-    href: "/statistics",
-    icon: InsightsRounded,
-    matches: (pathname) => pathname.startsWith("/statistics"),
-  },
-  {
-    value: "history",
-    label: "History",
+    value: "progress",
+    label: "Progress",
     href: "/history",
-    icon: HistoryRounded,
-    matches: (pathname) => pathname.startsWith("/history"),
+    icon: ShowChartRounded,
+    matches: (pathname) =>
+      pathname.startsWith("/history") || pathname.startsWith("/statistics"),
+    tabs: [
+      { label: "History", href: "/history" },
+      { label: "Stats", href: "/statistics" },
+    ],
   },
 ];
 
 export function getPrimaryNavValue(pathname: string) {
   return (
-    primaryAppNavItems.find((item) => item.matches(pathname))?.value ?? "home"
+    primaryAppNavItems.find((item) => item.matches(pathname))?.value ?? "today"
+  );
+}
+
+/** The tabs of the current page, or none on a page below one of them. */
+export function getPageTabs(pathname: string) {
+  return (
+    primaryAppNavItems.find((item) =>
+      item.tabs?.some((tab) => tab.href === pathname),
+    )?.tabs ?? []
   );
 }

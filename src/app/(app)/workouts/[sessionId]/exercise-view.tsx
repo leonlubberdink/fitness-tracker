@@ -9,6 +9,7 @@ import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
 
+import { Sheet } from "@/components/app/Sheet";
 import type { LoadRecommendation } from "@/features/workouts/load-recommendations";
 import {
   formatSet,
@@ -20,7 +21,7 @@ import type { ExerciseUnit } from "@/lib/exercise-units";
 import type { RepsBasis, SetType } from "@/lib/training-metadata";
 import { night } from "@/nightTheme";
 
-import { ChoiceButton, RepsLeft, SetSteppers, Sheet } from "./controls";
+import { ChoiceButton, RepsLeft, SetSteppers } from "./controls";
 import { SetDetailFields, SetEditor, type SetDetails } from "./set-sheet";
 import {
   useWorkoutAction,

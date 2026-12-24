@@ -14,6 +14,7 @@ import {
   getExerciseCategoriesForUser,
   getExercisesForUser,
 } from "@/features/exercises/queries";
+import { getPreviousSetsByExerciseId } from "@/features/workouts/queries";
 import { hasIncompleteExercisePrescriptions } from "@/features/workout-prescriptions";
 import type { ExerciseUnit } from "@/lib/exercise-units";
 
@@ -110,6 +111,39 @@ export async function getWorkoutTemplatesForUser(userId: string) {
       isReadyToStart,
     };
   });
+}
+
+/** The exercises of a workout, with the weight to expect from last time. */
+export async function getWorkoutPreview(userId: string, templateId: string) {
+  const rows = await db
+    .select({
+      id: workoutTemplateExercises.id,
+      exerciseId: workoutTemplateExercises.exerciseId,
+      name: exercises.name,
+      setsReps: workoutTemplateExercises.setsReps,
+      unit: exercises.defaultUnit,
+    })
+    .from(workoutTemplateExercises)
+    .innerJoin(exercises, eq(workoutTemplateExercises.exerciseId, exercises.id))
+    .innerJoin(
+      workoutTemplates,
+      eq(workoutTemplateExercises.workoutTemplateId, workoutTemplates.id),
+    )
+    .where(
+      and(
+        eq(workoutTemplates.id, templateId),
+        eq(workoutTemplates.userId, userId),
+      ),
+    )
+    .orderBy(asc(workoutTemplateExercises.sortOrder));
+  const previousSets = await getPreviousSetsByExerciseId(userId, [
+    ...new Set(rows.map((row) => row.exerciseId)),
+  ]);
+
+  return rows.map(({ exerciseId, ...row }) => ({
+    ...row,
+    lastWeight: previousSets.get(exerciseId)?.[0]?.weight ?? null,
+  }));
 }
 
 export async function getWorkoutTemplateForEditing(

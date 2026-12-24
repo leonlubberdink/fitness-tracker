@@ -7,6 +7,8 @@ export const night = {
   background: "#0b1120",
   panel: "#121c2e",
   sheet: "#17233a",
+  hero: "#1a2740",
+  heroLine: "#34486d",
   control: "#1c2940",
   line: "#26334c",
   track: "#2b3c5c",
