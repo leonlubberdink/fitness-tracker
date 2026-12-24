@@ -3,15 +3,15 @@ import { z } from "zod";
 const uuidField = (message: string) => z.string().trim().uuid(message);
 
 export const templateIdSchema = z.object({
-  templateId: uuidField("Invalid workout template."),
+  templateId: uuidField("Invalid workout."),
 });
 
 export const templateNameSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, "Template name is required.")
-    .max(80, "Template name must be 80 characters or less."),
+    .min(1, "Name is required.")
+    .max(80, "Name must be 80 characters or less."),
 });
 
 export const templateDescriptionSchema = z.object({
@@ -19,17 +19,17 @@ export const templateDescriptionSchema = z.object({
 });
 
 export const templateExercisePrescriptionSchema = z.object({
-  notes: z.string().trim().max(240, "Notes must be 240 characters or less."),
+  notes: z.string().trim().max(240, "A note must be 240 characters or less."),
   restTime: z
     .string()
     .trim()
-    .min(1, "Rest time is required.")
-    .max(40, "Rest time must be 40 characters or less."),
+    .min(1, "Rest is required.")
+    .max(40, "Rest must be 40 characters or less."),
   setsReps: z
     .string()
     .trim()
-    .min(1, "Sets x reps is required.")
-    .max(80, "Sets x reps must be 80 characters or less."),
+    .min(1, "Sets and reps are required.")
+    .max(80, "Sets and reps must be 80 characters or less."),
 });
 
 export const createTemplateSchema = templateNameSchema;
@@ -45,22 +45,15 @@ export const addTemplateExerciseSchema = templateIdSchema
   .merge(templateExercisePrescriptionSchema);
 
 export const templateExerciseMutationSchema = templateIdSchema.extend({
-  templateExerciseId: uuidField("Invalid template exercise."),
+  templateExerciseId: uuidField("Invalid exercise."),
 });
 
 export const updateTemplateExercisePrescriptionSchema =
   templateExerciseMutationSchema.merge(templateExercisePrescriptionSchema);
 
-export const moveTemplateExerciseSchema =
-  templateExerciseMutationSchema.extend({
-    direction: z.enum(["up", "down"], {
-      error: "Choose a valid move direction.",
-    }),
-  });
-
 export const reorderTemplateExercisesSchema = templateIdSchema.extend({
   templateExerciseIds: z
-    .array(uuidField("Invalid template exercise."))
+    .array(uuidField("Invalid exercise."))
     .min(1, "Add at least one exercise before reordering.")
     .refine(
       (templateExerciseIds) =>

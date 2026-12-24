@@ -1,11 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { getE2ECredentials, loginAsE2EUser } from "./support/auth";
-import {
-  createExercise,
-  resetE2EUserData,
-  uniqueName,
-} from "./support/data";
+import { createExercise, resetE2EUserData, uniqueName } from "./support/data";
 
 test.describe("exercise library", () => {
   test.beforeEach(async ({ page }) => {
@@ -28,29 +24,33 @@ test.describe("exercise library", () => {
       categories: "Back, Pull",
     });
 
-    await page.getByPlaceholder("Search exercises").fill("bench");
-    await expect(page.getByText(exerciseName)).toBeVisible();
-
+    const list = page.getByRole("list", { name: "Exercises" });
     await page
-      .getByRole("button", { name: `Edit ${exerciseName}` })
-      .evaluate((button: HTMLButtonElement) => button.click());
-    const editDialog = page.getByRole("dialog");
-    await expect(editDialog).toBeVisible();
+      .getByRole("searchbox", { name: "Search exercises" })
+      .fill("bench");
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+
+    await list.getByRole("button", { name: exerciseName }).click();
+    const editDialog = page.getByRole("dialog", { name: "Edit exercise" });
     await editDialog.getByLabel("Name").fill(updatedExerciseName);
     await editDialog.getByLabel("Categories").fill("Chest, Upper");
-    await editDialog.getByRole("combobox", { name: "Default unit" }).click();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
-    await editDialog.getByRole("button", { name: "Save changes" }).click();
+    await editDialog.getByRole("combobox", { name: "Measured in" }).click();
+    await page.getByRole("option", { name: "Bodyweight" }).click();
+    await editDialog.getByRole("button", { name: "Save" }).click();
 
-    await expect(editDialog).not.toBeVisible();
-    await expect(page.getByText(updatedExerciseName, { exact: true })).toBeVisible();
-    await expect(page.getByText(exerciseName, { exact: true })).toHaveCount(0);
+    await expect(editDialog).toHaveCount(0);
+    await expect(list.getByText("Chest, Upper · bodyweight")).toBeVisible();
+    await expect(list.getByText(exerciseName, { exact: true })).toHaveCount(0);
 
-    await page.getByRole("button", { name: `Delete ${updatedExerciseName}` }).click();
+    await list.getByRole("button", { name: updatedExerciseName }).click();
+    await editDialog.getByRole("button", { name: "Delete" }).click();
+    await page
+      .getByRole("dialog", { name: `Delete ${updatedExerciseName}?` })
+      .getByRole("button", { name: "Delete" })
+      .click();
     await expect(
-      page.getByText(`Removed ${updatedExerciseName} from your exercise library.`),
+      page.getByText(`Deleted ${updatedExerciseName}.`),
     ).toBeVisible();
-    await expect(page.getByText(updatedExerciseName, { exact: true })).toHaveCount(0);
+    await expect(list.getByText(updatedExerciseName)).toHaveCount(0);
   });
 });

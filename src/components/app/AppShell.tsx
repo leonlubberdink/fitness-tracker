@@ -116,7 +116,9 @@ export function AppShell({
           mx: "auto",
         }}
       >
-        <AppPageTabs />
+        <Box className="app-tabs" sx={{ maxWidth: 560, mt: 3 }}>
+          <AppPageTabs />
+        </Box>
         <ActiveWorkoutBanner activeWorkoutHref={activeWorkoutHref} />
       </Container>
 

@@ -11,6 +11,7 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import nightTheme, { night } from "@/nightTheme";
 
+import { AppPageTabs } from "./AppPageTabs";
 import NextLink from "./NextLink";
 import { NoticeBar } from "./notices";
 
@@ -21,6 +22,10 @@ type NightPageProps = {
   back?: { href: string; label: string };
   /** The buttons at the end of the title row. */
   actions?: ReactNode;
+  /** Shows the tabs this page shares its navigation item with. */
+  hasTabs?: boolean;
+  /** The main action, pinned to the bottom in place of the navigation. */
+  footer?: ReactNode;
   notices: ComponentProps<typeof NoticeBar>;
   children: ReactNode;
 };
@@ -31,6 +36,8 @@ export function NightPage({
   subtitle,
   back,
   actions,
+  hasTabs = false,
+  footer,
   notices,
   children,
 }: NightPageProps) {
@@ -38,7 +45,10 @@ export function NightPage({
     <ThemeProvider theme={nightTheme}>
       <GlobalStyles
         styles={{
-          ".app-header": { display: "none !important" },
+          ".app-header, .app-tabs": { display: "none !important" },
+          ...(footer
+            ? { ".app-bottom-navigation": { display: "none !important" } }
+            : null),
           [nightTheme.breakpoints.down("md")]: {
             ".app-bar": { display: "none !important" },
           },
@@ -100,8 +110,26 @@ export function NightPage({
           </Box>
           {actions}
         </Box>
+        {hasTabs ? <AppPageTabs /> : null}
         {children}
       </Box>
+      {footer ? (
+        <Box
+          sx={{
+            position: "fixed",
+            insetInline: 0,
+            bottom: 0,
+            zIndex: "appBar",
+            px: 4,
+            pt: 3.5,
+            pb: "max(20px, env(safe-area-inset-bottom))",
+            borderTop: `1px solid ${night.line}`,
+            bgcolor: night.background,
+          }}
+        >
+          <Box sx={{ maxWidth: 560, mx: "auto" }}>{footer}</Box>
+        </Box>
+      ) : null}
       <NoticeBar {...notices} />
     </ThemeProvider>
   );

@@ -68,25 +68,3 @@ export async function searchExercisesForUser(
     category: formatStoredExerciseCategories(row.category),
   }));
 }
-
-export async function getExerciseCategoriesForUser(userId: string) {
-  const rows = await db
-    .select({
-      category: exercises.category,
-    })
-    .from(exercises)
-    .where(eq(exercises.userId, userId))
-    .orderBy(asc(exercises.name), asc(exercises.createdAt));
-
-  const uniqueCategories = new Set<string>();
-
-  for (const row of rows) {
-    for (const category of parseStoredExerciseCategories(row.category)) {
-      uniqueCategories.add(category);
-    }
-  }
-
-  return Array.from(uniqueCategories).sort((left, right) =>
-    left.localeCompare(right, "en"),
-  );
-}

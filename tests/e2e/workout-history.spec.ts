@@ -6,6 +6,7 @@ import {
   createExercise,
   createTemplate,
   resetE2EUserData,
+  startOpenTemplate,
   uniqueName,
 } from "./support/data";
 
@@ -37,14 +38,7 @@ test.describe("workout and history flow", () => {
     await createTemplate(page, templateName);
     await addExerciseToTemplate(page, firstExercise);
     await addExerciseToTemplate(page, secondExercise);
-    await page.getByRole("button", { name: "Start workout" }).click();
-    const startWorkoutDialog = page.getByRole("dialog", {
-      name: "Start workout",
-    });
-    await expect(startWorkoutDialog).toBeVisible();
-    await startWorkoutDialog
-      .getByRole("button", { name: "Start workout" })
-      .click();
+    await startOpenTemplate(page);
 
     const sets = page.getByRole("list", { name: "Sets" });
     const nextTime = page.getByRole("group", { name: "Next time" });

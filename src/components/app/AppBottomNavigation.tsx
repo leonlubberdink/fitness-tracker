@@ -15,7 +15,7 @@ export function AppBottomNavigation() {
     <Box
       component="nav"
       aria-label="Main"
-      className="app-chrome"
+      className="app-chrome app-bottom-navigation"
       sx={{
         position: "fixed",
         insetInline: 0,

@@ -7,7 +7,7 @@ import {
 
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -22,11 +22,7 @@ import {
   workoutTemplates,
 } from "@/db/schema";
 import { requireUser } from "@/features/auth/session";
-import {
-  failAction,
-  runAction,
-  type ActionResult,
-} from "@/lib/action-result";
+import { failAction, runAction, type ActionResult } from "@/lib/action-result";
 import { formatStoredExerciseCategories } from "@/features/exercises/categories";
 import {
   hasIncompleteExercisePrescriptions,
@@ -39,7 +35,6 @@ import { logInfo } from "@/lib/logger";
 import {
   addTemplateExerciseSchema,
   createTemplateSchema,
-  moveTemplateExerciseSchema,
   reorderTemplateExercisesSchema,
   saveWorkoutAsTemplateSchema,
   startTemplateSchema,
@@ -92,27 +87,6 @@ function getStringListValue(formData: FormData, key: string) {
 
 function getValidationMessage(error: { issues?: Array<{ message: string }> }) {
   return error.issues?.[0]?.message ?? "Invalid input.";
-}
-
-function redirectToWorkoutHub({
-  error,
-  success,
-}: {
-  error?: string;
-  success?: string;
-} = {}): never {
-  const searchParams = new URLSearchParams();
-
-  if (error) {
-    searchParams.set("error", error);
-  }
-
-  if (success) {
-    searchParams.set("success", success);
-  }
-
-  const queryString = searchParams.toString();
-  redirect(queryString ? `/workouts?${queryString}` : "/workouts");
 }
 
 function redirectToTemplateEditor(
@@ -212,19 +186,19 @@ function validateTemplateExerciseSources(
   exerciseSources: WorkoutTemplateExerciseSource[],
 ) {
   if (exerciseSources.length === 0) {
-    return "Add at least one exercise before saving a workout template.";
+    return "Add at least one exercise before saving a workout.";
   }
 
   const exerciseIds = exerciseSources.map((source) => source.exerciseId);
 
   if (exerciseIds.some((exerciseId) => exerciseId === null)) {
-    return "This workout includes an exercise that no longer exists. Remove it before saving as a template.";
+    return "This workout includes an exercise that no longer exists. Remove it before saving.";
   }
 
   const uniqueExerciseIds = new Set(exerciseIds);
 
   if (uniqueExerciseIds.size !== exerciseIds.length) {
-    return "Templates cannot include the same exercise more than once.";
+    return "A workout cannot include the same exercise more than once.";
   }
 
   return null;
@@ -255,7 +229,7 @@ async function createTemplateFromExerciseSources({
 
   if (existingTemplate) {
     return {
-      error: "A workout template with that name already exists.",
+      error: "A workout with that name already exists.",
       requiresCompletion: false,
       templateId: null,
     };
@@ -301,337 +275,387 @@ async function createTemplateFromExerciseSources({
   };
 }
 
-export async function createWorkoutTemplateAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = createTemplateSchema.safeParse({
-    name: getStringValue(formData, "name"),
-  });
-
-  if (!parsedInput.success) {
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
-
-  const { name } = parsedInput.data;
-  const existingTemplate = await findTemplateByName(user.id, name);
-
-  if (existingTemplate) {
-    redirectToWorkoutHub({
-      error: "A workout template with that name already exists.",
-    });
-  }
-
-  const [template] = await db
-    .insert(workoutTemplates)
-    .values({
-      id: randomUUID(),
-      userId: user.id,
-      name,
-    })
-    .returning({
-      id: workoutTemplates.id,
+export async function createWorkoutTemplateAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = createTemplateSchema.safeParse({
+      name: getStringValue(formData, "name"),
     });
 
-  revalidatePath("/workouts");
-  redirectToTemplateEditor(template.id, {
-    success: "Template created. Add exercises before starting it.",
-  });
-}
-
-export async function updateWorkoutTemplateDetailsAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = updateTemplateDetailsSchema.safeParse({
-    templateId: getStringValue(formData, "templateId"),
-    name: getStringValue(formData, "name"),
-    description: getStringValue(formData, "description"),
-  });
-
-  if (!parsedInput.success) {
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
-
-  const { description, templateId, name } = parsedInput.data;
-  const template = await requireTemplateForUser(user.id, templateId);
-
-  if (!template) {
-    redirectToWorkoutHub({ error: "Workout template no longer exists." });
-  }
-
-  const existingTemplate = await findTemplateByName(user.id, name, templateId);
-
-  if (existingTemplate) {
-    redirectToTemplateEditor(templateId, {
-      error: "A workout template with that name already exists.",
-    });
-  }
-
-  await db
-    .update(workoutTemplates)
-    .set({
-      description: description.trim() ? description : null,
-      name,
-      updatedAt: new Date(),
-    })
-    .where(eq(workoutTemplates.id, templateId));
-
-  revalidatePath("/workouts");
-  revalidatePath(`/workouts/templates/${templateId}`);
-  redirectToTemplateEditor(templateId, { success: "Template details saved." });
-}
-
-export async function deleteWorkoutTemplateAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = templateIdSchema.safeParse({
-    templateId: getStringValue(formData, "templateId"),
-  });
-
-  if (!parsedInput.success) {
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
-
-  const { templateId } = parsedInput.data;
-  const template = await requireTemplateForUser(user.id, templateId);
-
-  if (!template) {
-    redirectToWorkoutHub({ error: "Workout template no longer exists." });
-  }
-
-  const [planReference] = await db
-    .select({
-      planId: plans.id,
-      planStatus: plans.status,
-      planName: plans.name,
-    })
-    .from(planWorkouts)
-    .innerJoin(plans, eq(planWorkouts.planId, plans.id))
-    .where(
-      and(
-        eq(planWorkouts.workoutTemplateId, templateId),
-        eq(plans.userId, user.id),
-      ),
-    )
-    .limit(1);
-
-  if (planReference) {
-    redirectToWorkoutHub({
-      error: `Remove ${template.name} from ${planReference.planName} before deleting the template.`,
-    });
-  }
-
-  await db.delete(workoutTemplates).where(eq(workoutTemplates.id, templateId));
-
-  revalidatePath("/workouts");
-  redirectToWorkoutHub({ success: `Deleted ${template.name}.` });
-}
-
-export async function addTemplateExerciseAction(formData: FormData) {
-  const user = await requireUser();
-  const templateIdValue = getStringValue(formData, "templateId");
-  const parsedInput = addTemplateExerciseSchema.safeParse({
-    notes: getStringValue(formData, "notes"),
-    templateId: templateIdValue,
-    exerciseId: getStringValue(formData, "exerciseId"),
-    restTime: getStringValue(formData, "restTime"),
-    setsReps: getStringValue(formData, "setsReps"),
-  });
-
-  if (!parsedInput.success) {
-    if (templateIdValue) {
-      redirectToTemplateEditor(templateIdValue, {
-        error: getValidationMessage(parsedInput.error),
-      });
+    if (!parsedInput.success) {
+      failAction(getValidationMessage(parsedInput.error));
     }
 
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
+    const { name } = parsedInput.data;
+    const existingTemplate = await findTemplateByName(user.id, name);
 
-  const { templateId, exerciseId } = parsedInput.data;
-  const template = await requireTemplateForUser(user.id, templateId);
+    if (existingTemplate) {
+      failAction("A workout with that name already exists.");
+    }
 
-  if (!template) {
-    redirectToWorkoutHub({ error: "Workout template no longer exists." });
-  }
+    const [template] = await db
+      .insert(workoutTemplates)
+      .values({
+        id: randomUUID(),
+        userId: user.id,
+        name,
+      })
+      .returning({
+        id: workoutTemplates.id,
+      });
 
-  const [exercise] = await db
-    .select({
-      id: exercises.id,
-      name: exercises.name,
-    })
-    .from(exercises)
-    .where(and(eq(exercises.id, exerciseId), eq(exercises.userId, user.id)))
-    .limit(1);
-
-  if (!exercise) {
-    redirectToTemplateEditor(templateId, {
-      error: "Choose an exercise from your library.",
-    });
-  }
-
-  const [existingTemplateExercise] = await db
-    .select({
-      id: workoutTemplateExercises.id,
-    })
-    .from(workoutTemplateExercises)
-    .where(
-      and(
-        eq(workoutTemplateExercises.workoutTemplateId, templateId),
-        eq(workoutTemplateExercises.exerciseId, exercise.id),
-      ),
-    )
-    .limit(1);
-
-  if (existingTemplateExercise) {
-    redirectToTemplateEditor(templateId, {
-      error: `${exercise.name} is already in this template.`,
-    });
-  }
-
-  const [lastTemplateExercise] = await db
-    .select({
-      sortOrder: workoutTemplateExercises.sortOrder,
-    })
-    .from(workoutTemplateExercises)
-    .where(eq(workoutTemplateExercises.workoutTemplateId, templateId))
-    .orderBy(desc(workoutTemplateExercises.sortOrder))
-    .limit(1);
-
-  await db.transaction(async (tx) => {
-    await tx.insert(workoutTemplateExercises).values({
-      id: randomUUID(),
-      workoutTemplateId: templateId,
-      exerciseId: exercise.id,
-      notes: normalizeOptionalTextValue(parsedInput.data.notes),
-      restTime: parsedInput.data.restTime,
-      sortOrder: (lastTemplateExercise?.sortOrder ?? 0) + 1,
-      setsReps: parsedInput.data.setsReps,
-    });
-
-    await tx
-      .update(workoutTemplates)
-      .set({ updatedAt: new Date() })
-      .where(eq(workoutTemplates.id, templateId));
+    revalidatePath("/workouts");
+    redirect(`/workouts/templates/${template.id}`);
   });
+}
 
-  revalidatePath("/workouts");
-  revalidatePath(`/workouts/templates/${templateId}`);
-  redirectToTemplateEditor(templateId);
+export async function updateWorkoutTemplateDetailsAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = updateTemplateDetailsSchema.safeParse({
+      templateId: getStringValue(formData, "templateId"),
+      name: getStringValue(formData, "name"),
+      description: getStringValue(formData, "description"),
+    });
+
+    if (!parsedInput.success) {
+      failAction(getValidationMessage(parsedInput.error));
+    }
+
+    const { description, templateId, name } = parsedInput.data;
+    const template = await requireTemplateForUser(user.id, templateId);
+
+    if (!template) {
+      failAction("This workout no longer exists.");
+    }
+
+    const existingTemplate = await findTemplateByName(
+      user.id,
+      name,
+      templateId,
+    );
+
+    if (existingTemplate) {
+      failAction("A workout with that name already exists.");
+    }
+
+    await db
+      .update(workoutTemplates)
+      .set({
+        description: description.trim() ? description : null,
+        name,
+        updatedAt: new Date(),
+      })
+      .where(eq(workoutTemplates.id, templateId));
+
+    revalidatePath("/workouts");
+    revalidatePath(`/workouts/templates/${templateId}`);
+  });
+}
+
+export async function deleteWorkoutTemplateAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = templateIdSchema.safeParse({
+      templateId: getStringValue(formData, "templateId"),
+    });
+
+    if (!parsedInput.success) {
+      failAction(getValidationMessage(parsedInput.error));
+    }
+
+    const { templateId } = parsedInput.data;
+    const template = await requireTemplateForUser(user.id, templateId);
+
+    if (!template) {
+      failAction("This workout no longer exists.");
+    }
+
+    const [planReference] = await db
+      .select({
+        planId: plans.id,
+        planStatus: plans.status,
+        planName: plans.name,
+      })
+      .from(planWorkouts)
+      .innerJoin(plans, eq(planWorkouts.planId, plans.id))
+      .where(
+        and(
+          eq(planWorkouts.workoutTemplateId, templateId),
+          eq(plans.userId, user.id),
+        ),
+      )
+      .limit(1);
+
+    if (planReference) {
+      failAction(
+        `Remove ${template.name} from ${planReference.planName} before deleting it.`,
+      );
+    }
+
+    await db
+      .delete(workoutTemplates)
+      .where(eq(workoutTemplates.id, templateId));
+
+    revalidatePath("/workouts");
+    redirect(
+      `/workouts?success=${encodeURIComponent(`Deleted ${template.name}.`)}`,
+    );
+  });
+}
+
+export async function addTemplateExerciseAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = addTemplateExerciseSchema.safeParse({
+      notes: getStringValue(formData, "notes"),
+      templateId: getStringValue(formData, "templateId"),
+      exerciseId: getStringValue(formData, "exerciseId"),
+      restTime: getStringValue(formData, "restTime"),
+      setsReps: getStringValue(formData, "setsReps"),
+    });
+
+    if (!parsedInput.success) {
+      failAction(getValidationMessage(parsedInput.error));
+    }
+
+    const { templateId, exerciseId } = parsedInput.data;
+    const template = await requireTemplateForUser(user.id, templateId);
+
+    if (!template) {
+      failAction("This workout no longer exists.");
+    }
+
+    const [exercise] = await db
+      .select({
+        id: exercises.id,
+        name: exercises.name,
+      })
+      .from(exercises)
+      .where(and(eq(exercises.id, exerciseId), eq(exercises.userId, user.id)))
+      .limit(1);
+
+    if (!exercise) {
+      failAction("Choose an exercise from your library.");
+    }
+
+    const [existingTemplateExercise] = await db
+      .select({
+        id: workoutTemplateExercises.id,
+      })
+      .from(workoutTemplateExercises)
+      .where(
+        and(
+          eq(workoutTemplateExercises.workoutTemplateId, templateId),
+          eq(workoutTemplateExercises.exerciseId, exercise.id),
+        ),
+      )
+      .limit(1);
+
+    if (existingTemplateExercise) {
+      failAction(`${exercise.name} is already in this workout.`);
+    }
+
+    const [lastTemplateExercise] = await db
+      .select({
+        sortOrder: workoutTemplateExercises.sortOrder,
+      })
+      .from(workoutTemplateExercises)
+      .where(eq(workoutTemplateExercises.workoutTemplateId, templateId))
+      .orderBy(desc(workoutTemplateExercises.sortOrder))
+      .limit(1);
+
+    await db.transaction(async (tx) => {
+      await tx.insert(workoutTemplateExercises).values({
+        id: randomUUID(),
+        workoutTemplateId: templateId,
+        exerciseId: exercise.id,
+        notes: normalizeOptionalTextValue(parsedInput.data.notes),
+        restTime: parsedInput.data.restTime,
+        sortOrder: (lastTemplateExercise?.sortOrder ?? 0) + 1,
+        setsReps: parsedInput.data.setsReps,
+      });
+
+      await tx
+        .update(workoutTemplates)
+        .set({ updatedAt: new Date() })
+        .where(eq(workoutTemplates.id, templateId));
+    });
+
+    revalidatePath("/workouts");
+    revalidatePath(`/workouts/templates/${templateId}`);
+  });
 }
 
 export async function updateTemplateExercisePrescriptionAction(
   formData: FormData,
-) {
-  const user = await requireUser();
-  const templateIdValue = getStringValue(formData, "templateId");
-  const parsedInput = updateTemplateExercisePrescriptionSchema.safeParse({
-    notes: getStringValue(formData, "notes"),
-    restTime: getStringValue(formData, "restTime"),
-    setsReps: getStringValue(formData, "setsReps"),
-    templateExerciseId: getStringValue(formData, "templateExerciseId"),
-    templateId: templateIdValue,
-  });
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = updateTemplateExercisePrescriptionSchema.safeParse({
+      notes: getStringValue(formData, "notes"),
+      restTime: getStringValue(formData, "restTime"),
+      setsReps: getStringValue(formData, "setsReps"),
+      templateExerciseId: getStringValue(formData, "templateExerciseId"),
+      templateId: getStringValue(formData, "templateId"),
+    });
 
-  if (!parsedInput.success) {
-    if (templateIdValue) {
-      redirectToTemplateEditor(templateIdValue, {
-        error: getValidationMessage(parsedInput.error),
-      });
+    if (!parsedInput.success) {
+      failAction(getValidationMessage(parsedInput.error));
     }
 
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
+    const { notes, restTime, setsReps, templateExerciseId, templateId } =
+      parsedInput.data;
+    const template = await requireTemplateForUser(user.id, templateId);
 
-  const { notes, restTime, setsReps, templateExerciseId, templateId } =
-    parsedInput.data;
-  const template = await requireTemplateForUser(user.id, templateId);
+    if (!template) {
+      failAction("This workout no longer exists.");
+    }
 
-  if (!template) {
-    redirectToWorkoutHub({ error: "Workout template no longer exists." });
-  }
-
-  const [templateExercise] = await db
-    .select({
-      id: workoutTemplateExercises.id,
-    })
-    .from(workoutTemplateExercises)
-    .where(
-      and(
-        eq(workoutTemplateExercises.id, templateExerciseId),
-        eq(workoutTemplateExercises.workoutTemplateId, templateId),
-      ),
-    )
-    .limit(1);
-
-  if (!templateExercise) {
-    redirectToTemplateEditor(templateId, {
-      error: "Template exercise no longer exists.",
-    });
-  }
-
-  await db.transaction(async (tx) => {
-    await tx
-      .update(workoutTemplateExercises)
-      .set({
-        notes: normalizeOptionalTextValue(notes),
-        restTime,
-        setsReps,
+    const [templateExercise] = await db
+      .select({
+        id: workoutTemplateExercises.id,
       })
-      .where(eq(workoutTemplateExercises.id, templateExerciseId));
+      .from(workoutTemplateExercises)
+      .where(
+        and(
+          eq(workoutTemplateExercises.id, templateExerciseId),
+          eq(workoutTemplateExercises.workoutTemplateId, templateId),
+        ),
+      )
+      .limit(1);
 
-    await tx
-      .update(workoutTemplates)
-      .set({ updatedAt: new Date() })
-      .where(eq(workoutTemplates.id, templateId));
-  });
+    if (!templateExercise) {
+      failAction("That exercise is no longer in this workout.");
+    }
 
-  revalidatePath("/workouts");
-  revalidatePath(`/workouts/templates/${templateId}`);
-  redirectToTemplateEditor(templateId, {
-    success: "Prescription saved.",
+    await db.transaction(async (tx) => {
+      await tx
+        .update(workoutTemplateExercises)
+        .set({
+          notes: normalizeOptionalTextValue(notes),
+          restTime,
+          setsReps,
+        })
+        .where(eq(workoutTemplateExercises.id, templateExerciseId));
+
+      await tx
+        .update(workoutTemplates)
+        .set({ updatedAt: new Date() })
+        .where(eq(workoutTemplates.id, templateId));
+    });
+
+    revalidatePath("/workouts");
+    revalidatePath(`/workouts/templates/${templateId}`);
   });
 }
 
-export async function removeTemplateExerciseAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = templateExerciseMutationSchema.safeParse({
-    templateId: getStringValue(formData, "templateId"),
-    templateExerciseId: getStringValue(formData, "templateExerciseId"),
-  });
-
-  if (!parsedInput.success) {
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
-
-  const { templateId, templateExerciseId } = parsedInput.data;
-  const template = await requireTemplateForUser(user.id, templateId);
-
-  if (!template) {
-    redirectToWorkoutHub({ error: "Workout template no longer exists." });
-  }
-
-  const [templateExercise] = await db
-    .select({
-      id: workoutTemplateExercises.id,
-    })
-    .from(workoutTemplateExercises)
-    .where(
-      and(
-        eq(workoutTemplateExercises.id, templateExerciseId),
-        eq(workoutTemplateExercises.workoutTemplateId, templateId),
-      ),
-    )
-    .limit(1);
-
-  if (!templateExercise) {
-    redirectToTemplateEditor(templateId, {
-      error: "Template exercise no longer exists.",
+export async function removeTemplateExerciseAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = templateExerciseMutationSchema.safeParse({
+      templateId: getStringValue(formData, "templateId"),
+      templateExerciseId: getStringValue(formData, "templateExerciseId"),
     });
-  }
 
-  await db.transaction(async (tx) => {
-    await tx
-      .delete(workoutTemplateExercises)
-      .where(eq(workoutTemplateExercises.id, templateExerciseId));
+    if (!parsedInput.success) {
+      failAction(getValidationMessage(parsedInput.error));
+    }
 
-    const remainingExercises = await tx
+    const { templateId, templateExerciseId } = parsedInput.data;
+    const template = await requireTemplateForUser(user.id, templateId);
+
+    if (!template) {
+      failAction("This workout no longer exists.");
+    }
+
+    const [templateExercise] = await db
+      .select({
+        id: workoutTemplateExercises.id,
+      })
+      .from(workoutTemplateExercises)
+      .where(
+        and(
+          eq(workoutTemplateExercises.id, templateExerciseId),
+          eq(workoutTemplateExercises.workoutTemplateId, templateId),
+        ),
+      )
+      .limit(1);
+
+    if (!templateExercise) {
+      failAction("That exercise is no longer in this workout.");
+    }
+
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(workoutTemplateExercises)
+        .where(eq(workoutTemplateExercises.id, templateExerciseId));
+
+      const remainingExercises = await tx
+        .select({
+          id: workoutTemplateExercises.id,
+          sortOrder: workoutTemplateExercises.sortOrder,
+        })
+        .from(workoutTemplateExercises)
+        .where(eq(workoutTemplateExercises.workoutTemplateId, templateId))
+        .orderBy(asc(workoutTemplateExercises.sortOrder));
+
+      for (const [index, exercise] of remainingExercises.entries()) {
+        const nextSortOrder = index + 1;
+
+        if (exercise.sortOrder === nextSortOrder) {
+          continue;
+        }
+
+        await tx
+          .update(workoutTemplateExercises)
+          .set({ sortOrder: nextSortOrder })
+          .where(eq(workoutTemplateExercises.id, exercise.id));
+      }
+
+      await tx
+        .update(workoutTemplates)
+        .set({ updatedAt: new Date() })
+        .where(eq(workoutTemplates.id, templateId));
+    });
+
+    revalidatePath("/workouts");
+    revalidatePath(`/workouts/templates/${templateId}`);
+  });
+}
+
+export async function reorderTemplateExercisesAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = reorderTemplateExercisesSchema.safeParse({
+      templateId: getStringValue(formData, "templateId"),
+      templateExerciseIds: getStringListValue(formData, "templateExerciseId"),
+    });
+
+    if (!parsedInput.success) {
+      failAction(getValidationMessage(parsedInput.error));
+    }
+
+    const { templateId, templateExerciseIds } = parsedInput.data;
+    const template = await requireTemplateForUser(user.id, templateId);
+
+    if (!template) {
+      failAction("This workout no longer exists.");
+    }
+
+    const exercises = await db
       .select({
         id: workoutTemplateExercises.id,
         sortOrder: workoutTemplateExercises.sortOrder,
@@ -640,290 +664,146 @@ export async function removeTemplateExerciseAction(formData: FormData) {
       .where(eq(workoutTemplateExercises.workoutTemplateId, templateId))
       .orderBy(asc(workoutTemplateExercises.sortOrder));
 
-    for (const [index, exercise] of remainingExercises.entries()) {
-      const nextSortOrder = index + 1;
+    if (exercises.length !== templateExerciseIds.length) {
+      failAction("Refresh the page and try reordering again.");
+    }
 
-      if (exercise.sortOrder === nextSortOrder) {
-        continue;
+    const exerciseIds = new Set(exercises.map((exercise) => exercise.id));
+
+    if (
+      templateExerciseIds.some((exerciseId) => !exerciseIds.has(exerciseId))
+    ) {
+      failAction("Refresh the page and try reordering again.");
+    }
+
+    await db.transaction(async (tx) => {
+      for (const exercise of exercises) {
+        await tx
+          .update(workoutTemplateExercises)
+          .set({ sortOrder: -exercise.sortOrder })
+          .where(eq(workoutTemplateExercises.id, exercise.id));
+      }
+
+      for (const [index, exerciseId] of templateExerciseIds.entries()) {
+        await tx
+          .update(workoutTemplateExercises)
+          .set({ sortOrder: index + 1 })
+          .where(eq(workoutTemplateExercises.id, exerciseId));
       }
 
       await tx
-        .update(workoutTemplateExercises)
-        .set({ sortOrder: nextSortOrder })
-        .where(eq(workoutTemplateExercises.id, exercise.id));
-    }
+        .update(workoutTemplates)
+        .set({ updatedAt: new Date() })
+        .where(eq(workoutTemplates.id, templateId));
+    });
 
-    await tx
-      .update(workoutTemplates)
-      .set({ updatedAt: new Date() })
-      .where(eq(workoutTemplates.id, templateId));
+    revalidatePath("/workouts");
+    revalidatePath(`/workouts/templates/${templateId}`);
   });
-
-  revalidatePath("/workouts");
-  revalidatePath(`/workouts/templates/${templateId}`);
-  redirectToTemplateEditor(templateId);
 }
 
-export async function moveTemplateExerciseAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = moveTemplateExerciseSchema.safeParse({
-    templateId: getStringValue(formData, "templateId"),
-    templateExerciseId: getStringValue(formData, "templateExerciseId"),
-    direction: getStringValue(formData, "direction"),
-  });
-
-  if (!parsedInput.success) {
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
-
-  const { templateId, templateExerciseId, direction } = parsedInput.data;
-  const template = await requireTemplateForUser(user.id, templateId);
-
-  if (!template) {
-    redirectToWorkoutHub({ error: "Workout template no longer exists." });
-  }
-
-  const [templateExercise] = await db
-    .select({
-      id: workoutTemplateExercises.id,
-      sortOrder: workoutTemplateExercises.sortOrder,
-    })
-    .from(workoutTemplateExercises)
-    .where(
-      and(
-        eq(workoutTemplateExercises.id, templateExerciseId),
-        eq(workoutTemplateExercises.workoutTemplateId, templateId),
-      ),
-    )
-    .limit(1);
-
-  if (!templateExercise) {
-    redirectToTemplateEditor(templateId, {
-      error: "Template exercise no longer exists.",
+export async function startWorkoutFromTemplateAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = startTemplateSchema.safeParse({
+      templateId: getStringValue(formData, "templateId"),
     });
-  }
 
-  const [neighbor] = await db
-    .select({
-      id: workoutTemplateExercises.id,
-      sortOrder: workoutTemplateExercises.sortOrder,
-    })
-    .from(workoutTemplateExercises)
-    .where(
-      and(
-        eq(workoutTemplateExercises.workoutTemplateId, templateId),
-        direction === "up"
-          ? lt(workoutTemplateExercises.sortOrder, templateExercise.sortOrder)
-          : gt(workoutTemplateExercises.sortOrder, templateExercise.sortOrder),
-      ),
-    )
-    .orderBy(
-      direction === "up"
-        ? desc(workoutTemplateExercises.sortOrder)
-        : asc(workoutTemplateExercises.sortOrder),
-    )
-    .limit(1);
-
-  if (!neighbor) {
-    redirectToTemplateEditor(templateId);
-  }
-
-  await db.transaction(async (tx) => {
-    const temporarySortOrder = -templateExercise.sortOrder;
-
-    await tx
-      .update(workoutTemplateExercises)
-      .set({ sortOrder: temporarySortOrder })
-      .where(eq(workoutTemplateExercises.id, templateExercise.id));
-
-    await tx
-      .update(workoutTemplateExercises)
-      .set({ sortOrder: templateExercise.sortOrder })
-      .where(eq(workoutTemplateExercises.id, neighbor.id));
-
-    await tx
-      .update(workoutTemplateExercises)
-      .set({ sortOrder: neighbor.sortOrder })
-      .where(eq(workoutTemplateExercises.id, templateExercise.id));
-
-    await tx
-      .update(workoutTemplates)
-      .set({ updatedAt: new Date() })
-      .where(eq(workoutTemplates.id, templateId));
-  });
-
-  revalidatePath("/workouts");
-  revalidatePath(`/workouts/templates/${templateId}`);
-  redirectToTemplateEditor(templateId);
-}
-
-export async function reorderTemplateExercisesAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = reorderTemplateExercisesSchema.safeParse({
-    templateId: getStringValue(formData, "templateId"),
-    templateExerciseIds: getStringListValue(formData, "templateExerciseId"),
-  });
-
-  if (!parsedInput.success) {
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
-
-  const { templateId, templateExerciseIds } = parsedInput.data;
-  const template = await requireTemplateForUser(user.id, templateId);
-
-  if (!template) {
-    redirectToWorkoutHub({ error: "Workout template no longer exists." });
-  }
-
-  const exercises = await db
-    .select({
-      id: workoutTemplateExercises.id,
-      sortOrder: workoutTemplateExercises.sortOrder,
-    })
-    .from(workoutTemplateExercises)
-    .where(eq(workoutTemplateExercises.workoutTemplateId, templateId))
-    .orderBy(asc(workoutTemplateExercises.sortOrder));
-
-  if (exercises.length !== templateExerciseIds.length) {
-    redirectToTemplateEditor(templateId, {
-      error: "Refresh the page and try reordering again.",
-    });
-  }
-
-  const exerciseIds = new Set(exercises.map((exercise) => exercise.id));
-
-  if (templateExerciseIds.some((exerciseId) => !exerciseIds.has(exerciseId))) {
-    redirectToTemplateEditor(templateId, {
-      error: "Refresh the page and try reordering again.",
-    });
-  }
-
-  await db.transaction(async (tx) => {
-    for (const exercise of exercises) {
-      await tx
-        .update(workoutTemplateExercises)
-        .set({ sortOrder: -exercise.sortOrder })
-        .where(eq(workoutTemplateExercises.id, exercise.id));
+    if (!parsedInput.success) {
+      failAction(getValidationMessage(parsedInput.error));
     }
 
-    for (const [index, exerciseId] of templateExerciseIds.entries()) {
-      await tx
-        .update(workoutTemplateExercises)
-        .set({ sortOrder: index + 1 })
-        .where(eq(workoutTemplateExercises.id, exerciseId));
+    const { templateId } = parsedInput.data;
+    const existingOpenSession = await db
+      .select({
+        id: workoutSessions.id,
+      })
+      .from(workoutSessions)
+      .where(and(eq(workoutSessions.userId, user.id), openSessionPredicate()))
+      .limit(1);
+
+    if (existingOpenSession[0]) {
+      redirect(`/workouts/${existingOpenSession[0].id}`);
     }
 
-    await tx
-      .update(workoutTemplates)
-      .set({ updatedAt: new Date() })
-      .where(eq(workoutTemplates.id, templateId));
-  });
+    const template = await requireTemplateForUser(user.id, templateId);
 
-  revalidatePath("/workouts");
-  revalidatePath(`/workouts/templates/${templateId}`);
-  redirectToTemplateEditor(templateId);
-}
+    if (!template) {
+      failAction("This workout no longer exists.");
+    }
 
-export async function startWorkoutFromTemplateAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = startTemplateSchema.safeParse({
-    templateId: getStringValue(formData, "templateId"),
-  });
+    const templateExercises = await db
+      .select({
+        exerciseId: exercises.id,
+        exerciseName: exercises.name,
+        exerciseCategory: exercises.category,
+        defaultUnit: exercises.defaultUnit,
+        notes: workoutTemplateExercises.notes,
+        restTime: workoutTemplateExercises.restTime,
+        sortOrder: workoutTemplateExercises.sortOrder,
+        setsReps: workoutTemplateExercises.setsReps,
+      })
+      .from(workoutTemplateExercises)
+      .innerJoin(
+        exercises,
+        eq(workoutTemplateExercises.exerciseId, exercises.id),
+      )
+      .where(eq(workoutTemplateExercises.workoutTemplateId, templateId))
+      .orderBy(asc(workoutTemplateExercises.sortOrder));
 
-  if (!parsedInput.success) {
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
+    if (templateExercises.length === 0) {
+      failAction("Add at least one exercise before starting this workout.");
+    }
 
-  const { templateId } = parsedInput.data;
-  const existingOpenSession = await db
-    .select({
-      id: workoutSessions.id,
-    })
-    .from(workoutSessions)
-    .where(and(eq(workoutSessions.userId, user.id), openSessionPredicate()))
-    .limit(1);
-
-  if (existingOpenSession[0]) {
-    redirect(`/workouts/${existingOpenSession[0].id}`);
-  }
-
-  const template = await requireTemplateForUser(user.id, templateId);
-
-  if (!template) {
-    redirectToWorkoutHub({ error: "Workout template no longer exists." });
-  }
-
-  const templateExercises = await db
-    .select({
-      exerciseId: exercises.id,
-      exerciseName: exercises.name,
-      exerciseCategory: exercises.category,
-      defaultUnit: exercises.defaultUnit,
-      notes: workoutTemplateExercises.notes,
-      restTime: workoutTemplateExercises.restTime,
-      sortOrder: workoutTemplateExercises.sortOrder,
-      setsReps: workoutTemplateExercises.setsReps,
-    })
-    .from(workoutTemplateExercises)
-    .innerJoin(exercises, eq(workoutTemplateExercises.exerciseId, exercises.id))
-    .where(eq(workoutTemplateExercises.workoutTemplateId, templateId))
-    .orderBy(asc(workoutTemplateExercises.sortOrder));
-
-  if (templateExercises.length === 0) {
-    redirectToTemplateEditor(templateId, {
-      error: "Add at least one exercise before starting this workout.",
-    });
-  }
-
-  if (hasIncompleteExercisePrescriptions(templateExercises)) {
-    redirectToTemplateEditor(templateId, {
-      error:
+    if (hasIncompleteExercisePrescriptions(templateExercises)) {
+      failAction(
         "Complete sets x reps and rest time for every exercise before starting this workout.",
+      );
+    }
+
+    const bodyweightInput = parseOptionalBodyweightKg(
+      getStringValue(formData, "bodyweightKg"),
+    );
+
+    if (!bodyweightInput.success) {
+      failAction(getValidationMessage(bodyweightInput.error));
+    }
+
+    const bodyweightKg = bodyweightInput.data ?? user.currentBodyweightKg;
+
+    const session = await createWorkoutSessionWithEntries({
+      bodyweightKg,
+      entries: templateExercises.map((templateExercise) => ({
+        exerciseCategorySnapshot: formatStoredExerciseCategories(
+          templateExercise.exerciseCategory,
+        ),
+        exerciseId: templateExercise.exerciseId,
+        exerciseNameSnapshot: templateExercise.exerciseName,
+        notesSnapshot: normalizeOptionalTextValue(templateExercise.notes ?? ""),
+        restTimeSnapshot: templateExercise.restTime,
+        sortOrder: templateExercise.sortOrder,
+        setsRepsSnapshot: templateExercise.setsReps,
+        unitSnapshot: templateExercise.defaultUnit,
+      })),
+      performedOn: getTodayDateString(),
+      planId: null,
+      planWorkoutId: null,
+      userId: user.id,
+      workoutTemplateId: templateId,
     });
-  }
 
-  const bodyweightInput = parseOptionalBodyweightKg(
-    getStringValue(formData, "bodyweightKg"),
-  );
-
-  if (!bodyweightInput.success) {
-    redirectToTemplateEditor(templateId, {
-      error: getValidationMessage(bodyweightInput.error),
+    logInfo("workout.session.started_from_template", {
+      userId: user.id,
+      templateId,
+      sessionId: session.sessionId,
     });
-  }
 
-  const bodyweightKg = bodyweightInput.data ?? user.currentBodyweightKg;
-
-  const session = await createWorkoutSessionWithEntries({
-    bodyweightKg,
-    entries: templateExercises.map((templateExercise) => ({
-      exerciseCategorySnapshot: formatStoredExerciseCategories(
-        templateExercise.exerciseCategory,
-      ),
-      exerciseId: templateExercise.exerciseId,
-      exerciseNameSnapshot: templateExercise.exerciseName,
-      notesSnapshot: normalizeOptionalTextValue(templateExercise.notes ?? ""),
-      restTimeSnapshot: templateExercise.restTime,
-      sortOrder: templateExercise.sortOrder,
-      setsRepsSnapshot: templateExercise.setsReps,
-      unitSnapshot: templateExercise.defaultUnit,
-    })),
-    performedOn: getTodayDateString(),
-    planId: null,
-    planWorkoutId: null,
-    userId: user.id,
-    workoutTemplateId: templateId,
+    revalidatePath("/");
+    revalidatePath("/workouts");
+    redirect(`/workouts/${session.sessionId}`);
   });
-
-  logInfo("workout.session.started_from_template", {
-    userId: user.id,
-    templateId,
-    sessionId: session.sessionId,
-  });
-
-  revalidatePath("/");
-  revalidatePath("/workouts");
-  redirect(`/workouts/${session.sessionId}`);
 }
 
 async function getSessionExerciseSourcesForTemplate({
@@ -990,9 +870,7 @@ export async function saveActiveWorkoutAsTemplateAction(
     });
 
     if (!exerciseSources) {
-      failAction(
-        "Workout session no longer exists or is already completed.",
-      );
+      failAction("Workout session no longer exists or is already completed.");
     }
 
     const result = await createTemplateFromExerciseSources({
