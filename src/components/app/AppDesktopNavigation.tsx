@@ -3,8 +3,9 @@
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { alpha } from "@mui/material/styles";
 import { usePathname } from "next/navigation";
+
+import { night } from "@/nightTheme";
 
 import NextLink from "./NextLink";
 import { getPrimaryNavValue, primaryAppNavItems } from "./appNavigation";
@@ -14,7 +15,11 @@ export function AppDesktopNavigation() {
   const activeValue = getPrimaryNavValue(pathname);
 
   return (
-    <Box sx={{ display: { xs: "none", md: "block" }, pb: 1.5 }}>
+    <Box
+      component="nav"
+      aria-label="Main"
+      sx={{ display: { xs: "none", md: "block" }, py: 1.5 }}
+    >
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
         {primaryAppNavItems.map((item) => {
           const Icon = item.icon;
@@ -34,32 +39,23 @@ export function AppDesktopNavigation() {
                 px: 1.75,
                 borderRadius: "10px",
                 textDecoration: "none",
-                color: active ? "primary.light" : "text.secondary",
-                bgcolor: active
-                  ? alpha("#8bc2ac", 0.14)
-                  : alpha("#ffffff", 0.02),
-                border: "1px solid",
-                borderColor: active
-                  ? alpha("#8bc2ac", 0.22)
-                  : alpha("#d7e1e7", 0.08),
-                transition:
-                  "background-color 180ms ease, border-color 180ms ease, color 180ms ease",
-                "&:hover": {
-                  color: "text.primary",
-                  bgcolor: active
-                    ? alpha("#8bc2ac", 0.18)
-                    : alpha("#ffffff", 0.04),
-                },
+                color: active ? night.text : night.muted,
+                bgcolor: active ? night.control : "transparent",
+                "&:hover": { color: night.text },
                 "&:focus-visible": {
                   outline: "2px solid",
-                  outlineColor: "primary.main",
+                  outlineColor: night.accent,
                   outlineOffset: "2px",
                 },
               }}
             >
               <Icon fontSize="small" />
-              <Typography variant="button" component="span" sx={{ color: "inherit" }}>
-                {item.desktopLabel ?? item.label}
+              <Typography
+                variant="button"
+                component="span"
+                sx={{ color: "inherit" }}
+              >
+                {item.label}
               </Typography>
             </Box>
           );

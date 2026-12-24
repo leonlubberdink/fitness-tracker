@@ -74,69 +74,11 @@ export async function getExerciseOptionsForUser(userId: string) {
   return searchExercisesForUser(userId);
 }
 
-export async function getWorkoutSessionForLogging(
+/** Every recorded set from the last time each exercise was done. */
+export async function getPreviousSetsByExerciseId(
   userId: string,
-  sessionId: string,
+  exerciseIds: string[],
 ) {
-  const [session] = await db
-    .select({
-      id: workoutSessions.id,
-      performedOn: workoutSessions.performedOn,
-      bodyweightKg: workoutSessions.bodyweightKg,
-      startedAt: workoutSessions.startedAt,
-      completedAt: workoutSessions.completedAt,
-      endedAt: workoutSessions.endedAt,
-      status: workoutSessions.status,
-      activeEntrySortOrder: workoutSessions.activeEntrySortOrder,
-      workoutTemplateDescription: workoutTemplates.description,
-      workoutTemplateName: workoutTemplates.name,
-    })
-    .from(workoutSessions)
-    .leftJoin(
-      workoutTemplates,
-      eq(workoutSessions.workoutTemplateId, workoutTemplates.id),
-    )
-    .where(
-      and(
-        eq(workoutSessions.id, sessionId),
-        eq(workoutSessions.userId, userId),
-        openSessionPredicate(),
-      ),
-    )
-    .limit(1);
-
-  if (!session) {
-    return null;
-  }
-
-  const [entryRows, setRows, exerciseOptions] = await Promise.all([
-    db
-      .select(getTableColumns(workoutExerciseEntries))
-      .from(workoutExerciseEntries)
-      .where(eq(workoutExerciseEntries.workoutSessionId, session.id))
-      .orderBy(asc(workoutExerciseEntries.sortOrder)),
-    db
-      .select(getTableColumns(workoutSets))
-      .from(workoutSets)
-      .innerJoin(
-        workoutExerciseEntries,
-        eq(workoutSets.workoutExerciseEntryId, workoutExerciseEntries.id),
-      )
-      .where(eq(workoutExerciseEntries.workoutSessionId, session.id))
-      .orderBy(
-        asc(workoutExerciseEntries.sortOrder),
-        asc(workoutSets.setNumber),
-      ),
-    getExerciseOptionsForUser(userId),
-  ]);
-
-  const exerciseIds = [
-    ...new Set(
-      entryRows
-        .map((entry) => entry.exerciseId)
-        .filter((exerciseId): exerciseId is string => exerciseId !== null),
-    ),
-  ];
   const previousSetsByExerciseId = new Map<string, PreviousExerciseSet[]>();
 
   if (exerciseIds.length > 0) {
@@ -206,6 +148,77 @@ export async function getWorkoutSessionForLogging(
       ]);
     }
   }
+
+  return previousSetsByExerciseId;
+}
+
+export async function getWorkoutSessionForLogging(
+  userId: string,
+  sessionId: string,
+) {
+  const [session] = await db
+    .select({
+      id: workoutSessions.id,
+      performedOn: workoutSessions.performedOn,
+      bodyweightKg: workoutSessions.bodyweightKg,
+      startedAt: workoutSessions.startedAt,
+      completedAt: workoutSessions.completedAt,
+      endedAt: workoutSessions.endedAt,
+      status: workoutSessions.status,
+      activeEntrySortOrder: workoutSessions.activeEntrySortOrder,
+      workoutTemplateDescription: workoutTemplates.description,
+      workoutTemplateName: workoutTemplates.name,
+    })
+    .from(workoutSessions)
+    .leftJoin(
+      workoutTemplates,
+      eq(workoutSessions.workoutTemplateId, workoutTemplates.id),
+    )
+    .where(
+      and(
+        eq(workoutSessions.id, sessionId),
+        eq(workoutSessions.userId, userId),
+        openSessionPredicate(),
+      ),
+    )
+    .limit(1);
+
+  if (!session) {
+    return null;
+  }
+
+  const [entryRows, setRows, exerciseOptions] = await Promise.all([
+    db
+      .select(getTableColumns(workoutExerciseEntries))
+      .from(workoutExerciseEntries)
+      .where(eq(workoutExerciseEntries.workoutSessionId, session.id))
+      .orderBy(asc(workoutExerciseEntries.sortOrder)),
+    db
+      .select(getTableColumns(workoutSets))
+      .from(workoutSets)
+      .innerJoin(
+        workoutExerciseEntries,
+        eq(workoutSets.workoutExerciseEntryId, workoutExerciseEntries.id),
+      )
+      .where(eq(workoutExerciseEntries.workoutSessionId, session.id))
+      .orderBy(
+        asc(workoutExerciseEntries.sortOrder),
+        asc(workoutSets.setNumber),
+      ),
+    getExerciseOptionsForUser(userId),
+  ]);
+
+  const exerciseIds = [
+    ...new Set(
+      entryRows
+        .map((entry) => entry.exerciseId)
+        .filter((exerciseId): exerciseId is string => exerciseId !== null),
+    ),
+  ];
+  const previousSetsByExerciseId = await getPreviousSetsByExerciseId(
+    userId,
+    exerciseIds,
+  );
 
   return {
     ...session,

@@ -22,11 +22,11 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { ThemeProvider } from "@mui/material/styles";
 
+import { BodyweightForm } from "@/components/app/BodyweightForm";
 import NextLink from "@/components/app/NextLink";
-import { normalizeDecimal } from "@/features/workouts/set-format";
+import { Sheet } from "@/components/app/Sheet";
 import nightTheme, { night } from "@/nightTheme";
 
-import { Sheet } from "./controls";
 import {
   ExercisePickerForm,
   type ExerciseOption,
@@ -36,7 +36,6 @@ import {
   type ExerciseActions,
   type WorkoutScreenEntry,
 } from "./exercise-view";
-import { selectWorkoutInputValueOnFocus } from "./numeric-input-behavior";
 import { PlannedExerciseOrderList } from "./planned-exercise-order-list";
 import {
   useWorkoutAction,
@@ -157,42 +156,6 @@ function MenuRow({
         </Box>
       ) : null}
     </ButtonBase>
-  );
-}
-
-function BodyweightForm({
-  initialValue,
-  isPending,
-  onSave,
-}: {
-  initialValue: string;
-  isPending: boolean;
-  onSave: (value: string) => void;
-}) {
-  const [value, setValue] = useState(initialValue);
-
-  return (
-    <Box
-      component="form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSave(normalizeDecimal(value));
-      }}
-      sx={{ display: "flex", flexDirection: "column", gap: 4, pt: 2 }}
-    >
-      <TextField
-        autoFocus
-        label="Bodyweight (kg)"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        onFocus={selectWorkoutInputValueOnFocus}
-        slotProps={{ htmlInput: { inputMode: "decimal", autoComplete: "off" } }}
-        fullWidth
-      />
-      <Button type="submit" variant="contained" loading={isPending}>
-        Save
-      </Button>
-    </Box>
   );
 }
 

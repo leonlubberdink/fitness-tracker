@@ -48,7 +48,7 @@ export function seedE2EUser(credentials: E2ECredentials) {
 export async function loginAsE2EUser(page: Page, credentials: E2ECredentials) {
   await page.goto("/login");
   if (!page.url().endsWith("/login")) {
-    await expect(page.getByText(credentials.email)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Account" })).toBeVisible();
     return;
   }
 
@@ -57,6 +57,5 @@ export async function loginAsE2EUser(page: Page, credentials: E2ECredentials) {
   await page.getByLabel("Password").fill(credentials.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { name: "Personal Training App" })).toBeVisible();
-  await expect(page.getByText(credentials.email)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Account" })).toBeVisible();
 }

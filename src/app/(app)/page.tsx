@@ -1,408 +1,299 @@
-import EventNoteRounded from "@mui/icons-material/EventNoteRounded";
-import EastRounded from "@mui/icons-material/EastRounded";
-import FitnessCenterRounded from "@mui/icons-material/FitnessCenterRounded";
-import LibraryBooksRounded from "@mui/icons-material/LibraryBooksRounded";
-import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
-import Button from "@mui/material/Button";
-import Divider from "@mui/material/Divider";
-import Grid from "@mui/material/Grid";
-import List from "@mui/material/List";
-import ListItemButton from "@mui/material/ListItemButton";
-import ListItemIcon from "@mui/material/ListItemIcon";
-import ListItemText from "@mui/material/ListItemText";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
-
-import NextLink from "@/components/app/NextLink";
-import { StartWorkoutDialogButton } from "@/components/app/StartWorkoutDialogButton";
+import { logoutAction } from "@/features/auth/actions";
 import { requireUser } from "@/features/auth/session";
 import { startPlannedWorkoutAction } from "@/features/plans/actions";
 import { getPlansPageData } from "@/features/plans/queries";
+import { getPlanWeekLongLabel } from "@/features/plans/utils";
+import {
+  getWorkoutPreview,
+  getWorkoutTemplatesForUser,
+} from "@/features/workout-templates/queries";
 import {
   getOpenWorkoutSessionForUser,
   getWorkoutSessionForLogging,
 } from "@/features/workouts/queries";
-import { formatDateForDisplay, formatInstantForDisplay } from "@/lib/date";
+import { formatLoad, getPlannedSetCount } from "@/features/workouts/set-format";
+import {
+  formatDateForDisplay,
+  formatInstantForDisplay,
+  getTodayDateKey,
+} from "@/lib/date";
 
-function formatPerformedOn(performedOn: string, timeZone: string) {
-  return formatDateForDisplay(performedOn, timeZone, {
-    dateStyle: "medium",
-  });
+import {
+  TodayScreen,
+  type TodayScreenProps,
+  type TodayWeekDay,
+} from "./today-screen";
+
+type ActivePlan = NonNullable<
+  Awaited<ReturnType<typeof getPlansPageData>>["activePlan"]
+>;
+type PlanWorkout = ActivePlan["weeks"][number]["workouts"][number];
+type OpenSession = NonNullable<
+  Awaited<ReturnType<typeof getWorkoutSessionForLogging>>
+>;
+type ExercisePreview = Awaited<ReturnType<typeof getWorkoutPreview>>[number];
+type TodayContent = Pick<TodayScreenProps, "hero" | "exercises" | "links">;
+
+const RESOLVED_TODAY: Partial<Record<PlanWorkout["effectiveState"], string>> = {
+  completed: "Done for today",
+  partial: "Partly done today",
+  aborted: "Stopped early today",
+  skipped: "Skipped today",
+};
+
+function count(value: number, noun: string) {
+  return `${value} ${noun}${value === 1 ? "" : "s"}`;
 }
 
-function formatTime(value: Date, timeZone: string) {
-  return formatInstantForDisplay(value, timeZone, {
+function toExerciseRow(exercise: ExercisePreview) {
+  return {
+    id: exercise.id,
+    name: exercise.name,
+    target: exercise.setsReps?.replace(/\s*[x*]\s*/i, " × ") ?? "",
+    weight:
+      exercise.lastWeight === null
+        ? ""
+        : formatLoad(exercise.unit, exercise.lastWeight),
+  };
+}
+
+function describeSize(exercises: ExercisePreview[]) {
+  const sets = exercises.reduce(
+    (total, exercise) => total + (getPlannedSetCount(exercise.setsReps) ?? 0),
+    0,
+  );
+
+  return [
+    count(exercises.length, "exercise"),
+    sets > 0 ? count(sets, "set") : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function getWeekDayState(workout: PlanWorkout): TodayWeekDay["state"] {
+  switch (workout.effectiveState) {
+    case "completed":
+    case "partial":
+      return "done";
+    case "missed":
+    case "skipped":
+    case "aborted":
+      return "missed";
+    case "today":
+      return "today";
+    default:
+      return "planned";
+  }
+}
+
+/** "Saturday" this week, "Monday 28 December" after that. */
+function describeDay(workout: PlanWorkout, plan: ActivePlan) {
+  const isThisWeek = workout.weekNumber === plan.currentWeekNumber;
+
+  return workout.scheduledDate
+    ? formatDateForDisplay(workout.scheduledDate, plan.timeZone, {
+        weekday: "long",
+        ...(isThisWeek ? {} : { day: "numeric", month: "long" }),
+      })
+    : workout.weekdayLabel;
+}
+
+function buildWeek(plan: ActivePlan): TodayScreenProps["week"] {
+  const workouts = plan.weeks[plan.currentWeekNumber - 1]?.workouts ?? [];
+
+  return {
+    label: `Week ${plan.currentWeekNumber} of ${plan.durationWeeks}`,
+    planHref: `/plans/${plan.id}`,
+    days: [1, 2, 3, 4, 5, 6, 7].map((weekday) => {
+      const workout = workouts.find((item) => item.weekday === weekday);
+
+      return {
+        name: getPlanWeekLongLabel(weekday),
+        workoutName: workout?.templateName ?? null,
+        state: workout ? getWeekDayState(workout) : "none",
+      };
+    }),
+  };
+}
+
+function buildOpenWorkout(
+  session: OpenSession,
+  timeZone: string,
+): TodayContent {
+  const current =
+    session.entries.find(
+      (entry) => entry.sortOrder === session.activeEntrySortOrder,
+    ) ?? session.entries.at(-1);
+  const plannedSets = getPlannedSetCount(current?.setsRepsSnapshot ?? null);
+  const startedAt = formatInstantForDisplay(session.startedAt, timeZone, {
     timeStyle: "short",
   });
+  const nextSet = (current?.sets.length ?? 0) + 1;
+
+  return {
+    hero: {
+      title: session.workoutTemplateName ?? "Workout",
+      lines: [
+        `Started ${startedAt}`,
+        ...(current
+          ? [
+              plannedSets && nextSet <= plannedSets
+                ? `${current.exerciseNameSnapshot}, set ${nextSet} of ${plannedSets}`
+                : current.exerciseNameSnapshot,
+            ]
+          : []),
+      ],
+      action: {
+        kind: "link",
+        href: `/workouts/${session.id}`,
+        label: "Continue",
+        isPrimary: true,
+      },
+    },
+    exercises: session.entries.map((entry) =>
+      toExerciseRow({
+        id: entry.id,
+        name: entry.exerciseNameSnapshot,
+        setsReps: entry.setsRepsSnapshot,
+        unit: entry.unitSnapshot,
+        lastWeight:
+          (entry.sets.at(-1) ?? entry.previousSets[0])?.weight ?? null,
+      }),
+    ),
+    links: [],
+  };
 }
 
-export default async function Home() {
+async function buildPlanDay(
+  userId: string,
+  plan: ActivePlan,
+): Promise<TodayContent> {
+  const { todayWorkout, nextWorkout } = plan;
+
+  if (todayWorkout?.canStart) {
+    const exercises = await getWorkoutPreview(
+      userId,
+      todayWorkout.workoutTemplateId,
+    );
+
+    return {
+      hero: {
+        title: todayWorkout.templateName,
+        lines: [describeSize(exercises)],
+        action: {
+          kind: "start",
+          planId: plan.id,
+          planWorkoutId: todayWorkout.id,
+        },
+      },
+      exercises: exercises.map(toExerciseRow),
+      links: [],
+    };
+  }
+
+  const nextLine = nextWorkout
+    ? `Next: ${nextWorkout.templateName}, ${describeDay(nextWorkout, plan)}`
+    : "No workouts left in this plan";
+  const resolvedLine = todayWorkout
+    ? RESOLVED_TODAY[todayWorkout.effectiveState]
+    : undefined;
+
+  return {
+    hero: {
+      title:
+        todayWorkout && resolvedLine ? todayWorkout.templateName : "Rest day",
+      lines: [...(resolvedLine ? [resolvedLine] : []), nextLine],
+      action: {
+        kind: "link",
+        href: "/workouts",
+        label: "Do another workout",
+        isPrimary: false,
+      },
+    },
+    exercises: [],
+    links: [],
+  };
+}
+
+async function buildWithoutPlan(userId: string): Promise<TodayContent> {
+  const templates = await getWorkoutTemplatesForUser(userId);
+
+  if (templates.length === 0) {
+    return {
+      hero: {
+        title: "Welcome",
+        lines: ["Add your exercises, then build a workout with them."],
+        action: {
+          kind: "link",
+          href: "/exercises",
+          label: "Add exercises",
+          isPrimary: true,
+        },
+      },
+      exercises: [],
+      links: [
+        {
+          id: "workouts",
+          label: "Build a workout",
+          detail: "",
+          href: "/workouts",
+        },
+        { id: "plans", label: "Plan your weeks", detail: "", href: "/plans" },
+      ],
+    };
+  }
+
+  return {
+    hero: {
+      title: "Pick a workout",
+      lines: ["Or make a plan, and it shows up here on the right day."],
+      action: {
+        kind: "link",
+        href: "/plans",
+        label: "Make a plan",
+        isPrimary: false,
+      },
+    },
+    exercises: [],
+    links: templates.map((template) => ({
+      id: template.id,
+      label: template.name,
+      detail: count(template.exerciseCount, "exercise"),
+      href: `/workouts/templates/${template.id}`,
+    })),
+  };
+}
+
+export default async function TodayPage() {
   const user = await requireUser();
-  const { activePlan } = await getPlansPageData(user.id, user.timeZone);
-  const openSession = await getOpenWorkoutSessionForUser(user.id);
-  const workoutSession = openSession
+  const [{ activePlan }, openSession] = await Promise.all([
+    getPlansPageData(user.id, user.timeZone),
+    getOpenWorkoutSessionForUser(user.id),
+  ]);
+  const session = openSession
     ? await getWorkoutSessionForLogging(user.id, openSession.id)
     : null;
-  const fallbackEntry = workoutSession?.entries.at(-1) ?? null;
-  const currentEntry =
-    workoutSession?.entries.find(
-      (entry) => entry.sortOrder === workoutSession.activeEntrySortOrder,
-    ) ??
-    fallbackEntry ??
-    null;
-
-  const totalSets =
-    workoutSession?.entries.reduce(
-      (count, entry) => count + entry.sets.length,
-      0,
-    ) ?? 0;
-  const showEmptyState = !workoutSession && !activePlan;
+  const content = session
+    ? buildOpenWorkout(session, user.timeZone)
+    : activePlan
+      ? await buildPlanDay(user.id, activePlan)
+      : await buildWithoutPlan(user.id);
+  const today = getTodayDateKey(user.timeZone);
 
   return (
-    <Stack spacing={3}>
-      {workoutSession ? (
-        <Paper
-          elevation={0}
-          sx={{
-            borderRadius: "12px",
-            px: 2.75,
-            py: 3.25,
-          }}
-        >
-          <Stack className="workoutSession" spacing={2.75}>
-            <Stack spacing={1}>
-              <Typography variant="h1">Continue workout.</Typography>
-              <Typography color="text.secondary">
-                {`Open session from ${formatPerformedOn(workoutSession.performedOn, user.timeZone)}.`}
-              </Typography>
-            </Stack>
-
-            <Stack spacing={2.25}>
-              {currentEntry ? (
-                <Paper
-                  elevation={0}
-                  sx={{
-                    px: 2,
-                    py: 2,
-                    borderRadius: "8px",
-                    bgcolor: "rgba(139,194,172,0.06)",
-                    borderColor: "rgba(139,194,172,0.14)",
-                  }}
-                >
-                  <Stack spacing={0.5}>
-                    <Typography variant="overline" color="primary.light">
-                      Current exercise
-                    </Typography>
-                    <Typography variant="h3">
-                      {currentEntry.exerciseNameSnapshot}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {currentEntry.exerciseCategorySnapshot} ·{" "}
-                      {currentEntry.sets.length} logged sets
-                    </Typography>
-                  </Stack>
-                </Paper>
-              ) : null}
-
-              <Grid container spacing={1.25}>
-                <Grid size={4}>
-                  <Paper
-                    elevation={0}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: "8px",
-                      bgcolor: "rgba(255,255,255,0.02)",
-                    }}
-                  >
-                    <Stack spacing={0.35}>
-                      <Typography variant="overline" color="text.secondary">
-                        Started
-                      </Typography>
-                      <Typography variant="h3">
-                        {formatTime(workoutSession.startedAt, user.timeZone)}
-                      </Typography>
-                    </Stack>
-                  </Paper>
-                </Grid>
-                <Grid size={4}>
-                  <Paper
-                    elevation={0}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: "8px",
-                      bgcolor: "rgba(255,255,255,0.02)",
-                    }}
-                  >
-                    <Stack spacing={0.35}>
-                      <Typography variant="overline" color="text.secondary">
-                        Exercises
-                      </Typography>
-                      <Typography variant="h3">
-                        {workoutSession.entries.length}
-                      </Typography>
-                    </Stack>
-                  </Paper>
-                </Grid>
-                <Grid size={4}>
-                  <Paper
-                    elevation={0}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: "8px",
-                      bgcolor: "rgba(255,255,255,0.02)",
-                    }}
-                  >
-                    <Stack spacing={0.35}>
-                      <Typography variant="overline" color="text.secondary">
-                        Sets
-                      </Typography>
-                      <Typography variant="h3">{totalSets}</Typography>
-                    </Stack>
-                  </Paper>
-                </Grid>
-              </Grid>
-
-              <Button
-                component={NextLink}
-                href={`/workouts/${workoutSession.id}`}
-                variant="contained"
-                endIcon={<EastRounded />}
-                fullWidth
-              >
-                Continue workout
-              </Button>
-            </Stack>
-          </Stack>
-        </Paper>
-      ) : null}
-
-      {!workoutSession &&
-      !activePlan?.todayWorkout?.canStart &&
-      activePlan?.nextWorkout ? (
-        <Paper
-          elevation={0}
-          sx={{
-            borderRadius: "12px",
-            px: 2.75,
-            py: 2.75,
-            bgcolor: "rgba(152, 168, 216, 0.06)",
-            borderColor: "rgba(152, 168, 216, 0.16)",
-          }}
-        >
-          <Stack spacing={1.5}>
-            <Typography variant="overline" color="secondary.light">
-              Up next
-            </Typography>
-            <Typography variant="h3">
-              {activePlan.nextWorkout.templateName}
-            </Typography>
-            <Typography color="text.secondary">
-              {activePlan.nextWorkout.displayDateLabel
-                ? `${activePlan.nextWorkout.weekdayLabel} · ${activePlan.nextWorkout.displayDateLabel}`
-                : activePlan.nextWorkout.weekdayLabel}
-            </Typography>
-          </Stack>
-        </Paper>
-      ) : null}
-
-      {activePlan ? (
-        <Paper
-          elevation={0}
-          sx={{
-            borderRadius: "12px",
-            px: 2.75,
-            py: 2.75,
-            bgcolor: "rgba(152, 168, 216, 0.06)",
-            borderColor: "rgba(152, 168, 216, 0.16)",
-          }}
-        >
-          <Stack spacing={2.25}>
-            <Stack spacing={0.75}>
-              <Typography variant="overline" color="secondary.light">
-                Active plan
-              </Typography>
-              <Typography variant="h2">{activePlan.name}</Typography>
-              <Typography color="text.secondary">{activePlan.goal}</Typography>
-            </Stack>
-
-            <Grid container spacing={1.25}>
-              <Grid size={4}>
-                <Paper
-                  elevation={0}
-                  sx={{
-                    p: 1.5,
-                    borderRadius: "8px",
-                    bgcolor: "rgba(255,255,255,0.03)",
-                  }}
-                >
-                  <Stack spacing={0.35}>
-                    <Typography variant="overline" color="text.secondary">
-                      Week
-                    </Typography>
-                    <Typography variant="h3">
-                      {activePlan.currentWeekNumber}
-                    </Typography>
-                  </Stack>
-                </Paper>
-              </Grid>
-              <Grid size={4}>
-                <Paper
-                  elevation={0}
-                  sx={{
-                    p: 1.5,
-                    borderRadius: "8px",
-                    bgcolor: "rgba(255,255,255,0.03)",
-                  }}
-                >
-                  <Stack spacing={0.35}>
-                    <Typography variant="overline" color="text.secondary">
-                      Done
-                    </Typography>
-                    <Typography variant="h3">
-                      {activePlan.progress.resolved}/{activePlan.progress.total}
-                    </Typography>
-                  </Stack>
-                </Paper>
-              </Grid>
-              <Grid size={4}>
-                <Paper
-                  elevation={0}
-                  sx={{
-                    p: 1.5,
-                    borderRadius: "8px",
-                    bgcolor: "rgba(255,255,255,0.03)",
-                  }}
-                >
-                  <Stack spacing={0.35}>
-                    <Typography variant="overline" color="text.secondary">
-                      Next
-                    </Typography>
-                    <Typography variant="h3">
-                      {activePlan.nextWorkout?.weekdayLabel ?? "Rest"}
-                    </Typography>
-                  </Stack>
-                </Paper>
-              </Grid>
-            </Grid>
-
-            <Paper
-              elevation={0}
-              sx={{
-                borderRadius: "8px",
-                px: 2,
-                py: 1.75,
-                bgcolor: "rgba(255,255,255,0.03)",
-              }}
-            >
-              <Stack spacing={0.5}>
-                <Typography variant="body1" fontWeight={700}>
-                  {activePlan.todayWorkout
-                    ? `${activePlan.todayWorkout.weekdayLabel} · ${activePlan.todayWorkout.templateName}`
-                    : activePlan.nextWorkout
-                      ? `${activePlan.nextWorkout.weekdayLabel} · ${activePlan.nextWorkout.templateName}`
-                      : "No upcoming workout in this plan."}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {activePlan.todayWorkout
-                    ? ""
-                    : activePlan.nextWorkout?.displayDateLabel
-                      ? `Next scheduled day: ${activePlan.nextWorkout.displayDateLabel}.`
-                      : "This plan has no remaining scheduled workouts."}
-                </Typography>
-              </Stack>
-            </Paper>
-
-            {activePlan.todayWorkout?.canStart && !workoutSession ? (
-              <StartWorkoutDialogButton
-                action={startPlannedWorkoutAction}
-                buttonLabel="Start today&apos;s workout"
-                color="secondary"
-                currentBodyweightKg={user.currentBodyweightKg}
-                dialogDescription={`Start ${activePlan.todayWorkout.templateName} with an optional bodyweight snapshot.`}
-                dialogTitle="Start today's workout"
-                fullWidth
-                hiddenFields={{
-                  planId: activePlan.id,
-                  planWorkoutId: activePlan.todayWorkout.id,
-                }}
-                submitLabel="Start workout"
-                variant="contained"
-              />
-            ) : null}
-
-            <Button
-              component={NextLink}
-              href={`/plans/${activePlan.id}`}
-              variant="contained"
-              color="secondary"
-              startIcon={<EventNoteRounded />}
-              fullWidth
-            >
-              Open active plan
-            </Button>
-          </Stack>
-        </Paper>
-      ) : null}
-
-      {showEmptyState ? (
-        <Paper
-          elevation={0}
-          sx={{
-            borderRadius: "12px",
-            px: 2.75,
-            py: 3.25,
-          }}
-        >
-          <Stack spacing={2}>
-            <Stack spacing={1}>
-              <Typography variant="h1">Welcome back.</Typography>
-              <Typography color="text.secondary">
-                Start by creating exercises, building a workout template, or
-                planning your next block.
-              </Typography>
-            </Stack>
-
-            <List
-              disablePadding
-              sx={{ borderRadius: "10px", overflow: "hidden" }}
-            >
-              <ListItemButton component={NextLink} href="/exercises">
-                <ListItemIcon>
-                  <FitnessCenterRounded color="primary" />
-                </ListItemIcon>
-                <ListItemText
-                  primary="Exercises"
-                  secondary="Create your exercise library first."
-                />
-                <ChevronRightRounded color="action" />
-              </ListItemButton>
-              <Divider />
-              <ListItemButton component={NextLink} href="/workouts">
-                <ListItemIcon>
-                  <LibraryBooksRounded color="primary" />
-                </ListItemIcon>
-                <ListItemText
-                  primary="Workout templates"
-                  secondary="Build a reusable workout and start training."
-                />
-                <ChevronRightRounded color="action" />
-              </ListItemButton>
-              <Divider />
-              <ListItemButton component={NextLink} href="/plans">
-                <ListItemIcon>
-                  <EventNoteRounded color="secondary" />
-                </ListItemIcon>
-                <ListItemText
-                  primary="Plans"
-                  secondary="Schedule a multi-week block around your templates."
-                />
-                <ChevronRightRounded color="action" />
-              </ListItemButton>
-            </List>
-          </Stack>
-        </Paper>
-      ) : null}
-    </Stack>
+    <TodayScreen
+      {...content}
+      weekday={formatDateForDisplay(today, user.timeZone, { weekday: "long" })}
+      date={formatDateForDisplay(today, user.timeZone, {
+        day: "numeric",
+        month: "long",
+      })}
+      email={user.email}
+      bodyweightKg={user.currentBodyweightKg}
+      week={activePlan ? buildWeek(activePlan) : null}
+      startAction={startPlannedWorkoutAction}
+      logoutAction={logoutAction}
+    />
   );
 }
