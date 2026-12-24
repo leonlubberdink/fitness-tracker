@@ -8,7 +8,7 @@ import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 /** A panel that slides up from the bottom, for anything not needed at first. */
 export function Sheet({

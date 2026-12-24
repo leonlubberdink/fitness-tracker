@@ -6,7 +6,7 @@ import Alert from "@mui/material/Alert";
 import Snackbar from "@mui/material/Snackbar";
 import { usePathname, useSearchParams } from "next/navigation";
 
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 export type Notice = { severity: "error" | "success"; text: string };
 

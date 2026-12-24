@@ -3,7 +3,7 @@
 import Box from "@mui/material/Box";
 import { usePathname } from "next/navigation";
 
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import NextLink from "./NextLink";
 import { getPrimaryNavValue, primaryAppNavItems } from "./appNavigation";

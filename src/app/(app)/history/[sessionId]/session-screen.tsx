@@ -19,7 +19,7 @@ import { Sheet } from "@/components/app/Sheet";
 import { useServerAction } from "@/components/app/use-server-action";
 import { saveCompletedWorkoutAsTemplateAction } from "@/features/workout-templates/actions";
 import { deleteCompletedWorkoutSessionAction } from "@/features/workouts/actions";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 type SessionScreenProps = {
   id: string;

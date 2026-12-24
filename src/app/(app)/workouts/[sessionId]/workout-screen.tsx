@@ -18,14 +18,13 @@ import GlobalStyles from "@mui/material/GlobalStyles";
 import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { BodyweightForm } from "@/components/app/BodyweightForm";
 import NextLink from "@/components/app/NextLink";
 import { MenuRow } from "@/components/app/MenuRow";
 import { NoticeBar, useNotices } from "@/components/app/notices";
 import { Sheet } from "@/components/app/Sheet";
-import nightTheme, { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import {
   ExercisePickerForm,
@@ -173,15 +172,9 @@ export function WorkoutScreen({
   }
 
   return (
-    <ThemeProvider theme={nightTheme}>
+    <>
       <GlobalStyles
-        styles={{
-          ".app-chrome": { display: "none !important" },
-          body: {
-            backgroundColor: `${night.background} !important`,
-            backgroundImage: "none !important",
-          },
-        }}
+        styles={{ ".app-chrome": { display: "none !important" } }}
       />
       <Box
         style={
@@ -196,7 +189,6 @@ export function WorkoutScreen({
           height: "100dvh",
           bgcolor: "background.default",
           color: "text.primary",
-          fontFamily: nightTheme.typography.fontFamily,
           fontVariantNumeric: "tabular-nums",
         }}
       >
@@ -573,6 +565,6 @@ export function WorkoutScreen({
       </Sheet>
 
       <NoticeBar {...noticeBar} />
-    </ThemeProvider>
+    </>
   );
 }

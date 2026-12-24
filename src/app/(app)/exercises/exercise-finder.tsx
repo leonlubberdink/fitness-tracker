@@ -11,7 +11,7 @@ import Typography from "@mui/material/Typography";
 import type { SxProps } from "@mui/material/styles";
 
 import type { ExerciseUnit } from "@/lib/exercise-units";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 export type ExerciseItem = {
   id: string;

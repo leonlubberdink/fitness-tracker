@@ -3,7 +3,7 @@ import Box from "@mui/material/Box";
 import Container from "@mui/material/Container";
 import type { ReactNode } from "react";
 
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import { ActiveWorkoutBanner } from "./ActiveWorkoutBanner";
 import { AppBottomNavigation } from "./AppBottomNavigation";
@@ -39,10 +39,8 @@ export function AppShell({
         elevation={0}
         sx={{
           display: { xs: "none", md: "block" },
-          border: 0,
           borderBottom: `1px solid ${night.line}`,
           bgcolor: night.background,
-          backgroundImage: "none",
         }}
       >
         <Container maxWidth={false} sx={containerSx}>

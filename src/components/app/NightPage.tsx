@@ -7,9 +7,8 @@ import Box from "@mui/material/Box";
 import GlobalStyles from "@mui/material/GlobalStyles";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
-import { ThemeProvider } from "@mui/material/styles";
 
-import nightTheme, { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import { AppPageTabs } from "./AppPageTabs";
 import NextLink from "./NextLink";
@@ -42,18 +41,12 @@ export function NightPage({
   children,
 }: NightPageProps) {
   return (
-    <ThemeProvider theme={nightTheme}>
-      <GlobalStyles
-        styles={{
-          ...(footer
-            ? { ".app-bottom-navigation": { display: "none !important" } }
-            : null),
-          body: {
-            backgroundColor: `${night.background} !important`,
-            backgroundImage: "none !important",
-          },
-        }}
-      />
+    <>
+      {footer ? (
+        <GlobalStyles
+          styles={{ ".app-bottom-navigation": { display: "none !important" } }}
+        />
+      ) : null}
       <Box
         sx={{
           display: "flex",
@@ -64,7 +57,6 @@ export function NightPage({
           px: { xs: 2, md: 0 },
           pt: "env(safe-area-inset-top)",
           color: "text.primary",
-          fontFamily: nightTheme.typography.fontFamily,
           fontVariantNumeric: "tabular-nums",
         }}
       >
@@ -127,7 +119,7 @@ export function NightPage({
         </Box>
       ) : null}
       <NoticeBar {...notices} />
-    </ThemeProvider>
+    </>
   );
 }
 

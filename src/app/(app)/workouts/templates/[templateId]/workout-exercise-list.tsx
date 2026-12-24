@@ -15,7 +15,7 @@ import {
 } from "@hello-pangea/dnd";
 
 import { cardSx } from "@/components/app/NightPage";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import {
   isCompletePrescription,
@@ -120,6 +120,7 @@ export function WorkoutExerciseList({
                             flex: 1,
                             minWidth: 0,
                             minHeight: 52,
+                            py: 1,
                             flexDirection: "column",
                             alignItems: "flex-start",
                             textAlign: "left",

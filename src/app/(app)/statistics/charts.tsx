@@ -2,7 +2,7 @@
 
 import { BarChart, LineChart } from "@mui/x-charts";
 
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 const numberFormat = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 1,
