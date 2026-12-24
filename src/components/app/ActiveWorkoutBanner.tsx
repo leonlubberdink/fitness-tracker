@@ -1,12 +1,10 @@
 "use client";
 
-import FitnessCenterRounded from "@mui/icons-material/FitnessCenterRounded";
-import Button from "@mui/material/Button";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
-import { alpha } from "@mui/material/styles";
+import ChevronRightRounded from "@mui/icons-material/ChevronRightRounded";
+import Box from "@mui/material/Box";
 import { usePathname } from "next/navigation";
+
+import { night } from "@/nightTheme";
 
 import NextLink from "./NextLink";
 
@@ -28,39 +26,33 @@ export function ActiveWorkoutBanner({
   }
 
   return (
-    <Paper
-      elevation={0}
+    <Box
+      component={NextLink}
+      href={activeWorkoutHref}
       sx={{
-        mt: 2,
-        borderRadius: "10px",
-        px: 2,
-        py: 1.75,
-        bgcolor: alpha("#8bc2ac", 0.08),
-        borderColor: alpha("#8bc2ac", 0.18),
+        display: "flex",
+        alignItems: "center",
+        maxWidth: 560,
+        minHeight: 48,
+        mt: "max(8px, env(safe-area-inset-top))",
+        mx: { xs: 2, md: "auto" },
+        px: 4,
+        border: `1px solid ${night.accent}`,
+        borderRadius: "14px",
+        bgcolor: night.accentSoft,
+        color: night.text,
+        fontSize: 15,
+        fontWeight: 600,
+        "&:focus-visible": { outline: `2px solid ${night.accent}` },
       }}
     >
-      <Stack
-        direction={{ xs: "column", sm: "row" }}
-        spacing={1.5}
-        alignItems={{ xs: "stretch", sm: "center" }}
-        justifyContent="space-between"
-      >
-        <Stack spacing={0.5} minWidth={0}>
-          <Typography variant="overline" color="primary.light">
-            Workout in progress
-          </Typography>
-        </Stack>
-
-        <Button
-          component={NextLink}
-          href={activeWorkoutHref}
-          variant="contained"
-          startIcon={<FitnessCenterRounded />}
-          sx={{ flexShrink: 0, alignSelf: { xs: "stretch", sm: "auto" } }}
-        >
-          Resume
-        </Button>
-      </Stack>
-    </Paper>
+      <Box component="span" sx={{ flex: 1 }}>
+        Workout in progress
+      </Box>
+      <Box component="span" sx={{ color: night.accent }}>
+        Resume
+      </Box>
+      <ChevronRightRounded sx={{ mr: -1, color: night.accent }} />
+    </Box>
   );
 }

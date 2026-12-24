@@ -1,6 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 import { TodayScreen, type TodayScreenProps } from "./today-screen";
 
@@ -17,14 +23,14 @@ const props: TodayScreenProps = {
   week: null,
   exercises: [],
   links: [],
-  startAction: vi.fn(),
+  startAction: vi.fn().mockResolvedValue({}),
   logoutAction: vi.fn(),
 };
 
 describe("TodayScreen", () => {
   it("starts the workout with the bodyweight changed beside it", async () => {
     const user = userEvent.setup();
-    const startAction = vi.fn().mockResolvedValue(undefined);
+    const startAction = vi.fn().mockResolvedValue({});
 
     render(<TodayScreen {...props} startAction={startAction} />);
 
@@ -39,7 +45,7 @@ describe("TodayScreen", () => {
       await screen.findByRole("button", { name: "Start workout" }),
     );
 
-    expect(startAction).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(startAction).toHaveBeenCalledTimes(1));
     expect(Object.fromEntries(startAction.mock.calls[0][0])).toEqual({
       planId: "plan-1",
       planWorkoutId: "day-1",

@@ -32,10 +32,10 @@ import {
 } from "./bodyweight";
 
 import {
-  failWorkoutAction,
-  runWorkoutAction,
-  type WorkoutActionResult,
-} from "./action-result";
+  failAction,
+  runAction,
+  type ActionResult,
+} from "@/lib/action-result";
 import { resolveSessionOutcome, type SessionOutcome } from "./completion";
 import type { LoadRecommendation } from "./load-recommendations";
 import { getOpenWorkoutSessionForUser } from "./queries";
@@ -123,7 +123,7 @@ async function lockOpenSessionForMutation(
       ),
     )
     .for("update");
-  if (!session) failWorkoutAction("Workout session is already closed.");
+  if (!session) failAction("Workout session is already closed.");
 }
 
 async function getActiveEntryForSession(sessionId: string) {
@@ -258,8 +258,8 @@ export async function startWorkoutSessionAction() {
 
 export async function addExerciseEntryAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = addExerciseEntrySchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -267,7 +267,7 @@ export async function addExerciseEntryAction(
     });
 
     if (!parsedInput.success) {
-      failWorkoutAction(getValidationMessage(parsedInput.error));
+      failAction(getValidationMessage(parsedInput.error));
     }
 
     const { sessionId, exerciseId } = parsedInput.data;
@@ -275,7 +275,7 @@ export async function addExerciseEntryAction(
     const session = await requireOpenSession(user.id, sessionId);
 
     if (!session) {
-      failWorkoutAction(
+      failAction(
         "Workout session no longer exists or is already completed.",
       );
     }
@@ -292,7 +292,7 @@ export async function addExerciseEntryAction(
       .limit(1);
 
     if (!exercise) {
-      failWorkoutAction("Choose an exercise from your library.");
+      failAction("Choose an exercise from your library.");
     }
 
     const entryId = randomUUID();
@@ -342,22 +342,22 @@ export async function addExerciseEntryAction(
 
 export async function updateWorkoutSessionBodyweightAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = workoutSessionIdSchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
     });
 
     if (!parsedInput.success) {
-      failWorkoutAction(getValidationMessage(parsedInput.error));
+      failAction(getValidationMessage(parsedInput.error));
     }
 
     const { sessionId } = parsedInput.data;
     const session = await requireOpenSession(user.id, sessionId);
 
     if (!session) {
-      failWorkoutAction(
+      failAction(
         "Workout session no longer exists or is already completed.",
       );
     }
@@ -367,7 +367,7 @@ export async function updateWorkoutSessionBodyweightAction(
     );
 
     if (!bodyweightInput.success) {
-      failWorkoutAction(getValidationMessage(bodyweightInput.error));
+      failAction(getValidationMessage(bodyweightInput.error));
     }
 
     await db.transaction(async (tx) => {
@@ -395,8 +395,8 @@ export async function updateWorkoutSessionBodyweightAction(
 
 export async function createSetAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = workoutEntrySchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -404,23 +404,23 @@ export async function createSetAction(
     });
 
     if (!parsedInput.success) {
-      failWorkoutAction(getValidationMessage(parsedInput.error));
+      failAction(getValidationMessage(parsedInput.error));
     }
 
     const { sessionId, entryId } = parsedInput.data;
     const entry = await requireEntryForOpenSession(user.id, entryId);
 
     if (!entry || entry.sessionId !== sessionId) {
-      failWorkoutAction(
+      failAction(
         "Workout exercise entry no longer exists or the session is closed.",
       );
     }
 
     const observations = parseSetObservations(formData);
     if (!observations.success)
-      failWorkoutAction(getValidationMessage(observations.error));
+      failAction(getValidationMessage(observations.error));
     if (observations.data.setType === null)
-      failWorkoutAction("Choose a set type.");
+      failAction("Choose a set type.");
 
     const metricInput = parseWorkoutSetFields(entry.unit, {
       reps: getStringValue(formData, "reps"),
@@ -428,7 +428,7 @@ export async function createSetAction(
     });
 
     if (!metricInput.success) {
-      failWorkoutAction(getValidationMessage(metricInput.error));
+      failAction(getValidationMessage(metricInput.error));
     }
 
     const { reps, weight } = metricInput.data;
@@ -439,7 +439,7 @@ export async function createSetAction(
         : null;
 
     if (bodyweightError) {
-      failWorkoutAction(bodyweightError);
+      failAction(bodyweightError);
     }
 
     const setId = randomUUID();
@@ -479,8 +479,8 @@ export async function createSetAction(
 
 export async function advanceWorkoutExerciseAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = workoutSessionIdSchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -494,7 +494,7 @@ export async function advanceWorkoutExerciseAction(
     const session = await requireOpenSession(user.id, sessionId);
 
     if (!session) {
-      failWorkoutAction(
+      failAction(
         "Workout session no longer exists or is already completed.",
       );
     }
@@ -502,7 +502,7 @@ export async function advanceWorkoutExerciseAction(
     const { currentEntry, entries } = await getActiveEntryForSession(sessionId);
 
     if (entries.length === 0) {
-      failWorkoutAction("Add an exercise before moving through this workout.");
+      failAction("Add an exercise before moving through this workout.");
     }
 
     const activeSortOrder =
@@ -531,7 +531,7 @@ export async function advanceWorkoutExerciseAction(
         );
 
         if (!recommendationResult.success) {
-          failWorkoutAction(getValidationMessage(recommendationResult.error));
+          failAction(getValidationMessage(recommendationResult.error));
         }
         recommendationToSave = recommendationResult.data;
       }
@@ -577,8 +577,8 @@ export async function advanceWorkoutExerciseAction(
 
 export async function reorderWorkoutEntriesAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = reorderWorkoutEntriesSchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -586,14 +586,14 @@ export async function reorderWorkoutEntriesAction(
     });
 
     if (!parsedInput.success) {
-      failWorkoutAction(getValidationMessage(parsedInput.error));
+      failAction(getValidationMessage(parsedInput.error));
     }
 
     const { sessionId, entryIds } = parsedInput.data;
     const session = await requireOpenSession(user.id, sessionId);
 
     if (!session) {
-      failWorkoutAction(
+      failAction(
         "Workout session no longer exists or is already completed.",
       );
     }
@@ -608,7 +608,7 @@ export async function reorderWorkoutEntriesAction(
       .orderBy(asc(workoutExerciseEntries.sortOrder));
 
     if (entries.length === 0) {
-      failWorkoutAction("Add an exercise before reordering this workout.");
+      failAction("Add an exercise before reordering this workout.");
     }
 
     const activeAndPlannedEntries = getActiveAndPlannedWorkoutEntries(
@@ -621,7 +621,7 @@ export async function reorderWorkoutEntriesAction(
     }
 
     if (activeAndPlannedEntries.length !== entryIds.length) {
-      failWorkoutAction("Refresh the page and try reordering again.");
+      failAction("Refresh the page and try reordering again.");
     }
 
     const activeAndPlannedEntryIdSet = new Set(
@@ -629,7 +629,7 @@ export async function reorderWorkoutEntriesAction(
     );
 
     if (entryIds.some((entryId) => !activeAndPlannedEntryIdSet.has(entryId))) {
-      failWorkoutAction("Refresh the page and try reordering again.");
+      failAction("Refresh the page and try reordering again.");
     }
 
     const firstActiveAndPlannedSortOrder =
@@ -670,8 +670,8 @@ export async function reorderWorkoutEntriesAction(
 
 export async function updateSetAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = workoutSetMutationSchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -679,21 +679,21 @@ export async function updateSetAction(
     });
 
     if (!parsedInput.success) {
-      failWorkoutAction(getValidationMessage(parsedInput.error));
+      failAction(getValidationMessage(parsedInput.error));
     }
 
     const { sessionId, setId } = parsedInput.data;
     const setRecord = await requireSetForOpenSession(user.id, setId);
 
     if (!setRecord || setRecord.sessionId !== sessionId) {
-      failWorkoutAction(
+      failAction(
         "Workout set no longer exists or the session is closed.",
       );
     }
 
     const observations = parseSetObservations(formData);
     if (!observations.success)
-      failWorkoutAction(getValidationMessage(observations.error));
+      failAction(getValidationMessage(observations.error));
 
     const metricInput = parseWorkoutSetFields(setRecord.unit, {
       reps: getStringValue(formData, "reps"),
@@ -701,7 +701,7 @@ export async function updateSetAction(
     });
 
     if (!metricInput.success) {
-      failWorkoutAction(getValidationMessage(metricInput.error));
+      failAction(getValidationMessage(metricInput.error));
     }
 
     const { reps, weight } = metricInput.data;
@@ -712,7 +712,7 @@ export async function updateSetAction(
         : null;
 
     if (bodyweightError) {
-      failWorkoutAction(bodyweightError);
+      failAction(bodyweightError);
     }
 
     await db.transaction(async (tx) => {
@@ -737,8 +737,8 @@ export async function updateSetAction(
 
 export async function completeWorkoutSessionAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = workoutSessionIdSchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -747,13 +747,13 @@ export async function completeWorkoutSessionAction(
     const { sessionId } = parsedInput.data;
     const requested = getStringValue(formData, "outcome") || "completed";
     if (!["completed", "partial", "aborted", "skipped"].includes(requested))
-      failWorkoutAction("Choose a valid workout outcome.");
+      failAction("Choose a valid workout outcome.");
     const session = await requireOpenSession(user.id, sessionId);
-    if (!session) failWorkoutAction("Workout session is already closed.");
+    if (!session) failAction("Workout session is already closed.");
     const { currentEntry } = await getActiveEntryForSession(sessionId);
     const recommendation = getStringValue(formData, "nextLoadRecommendation");
     if (recommendation && !parseLoadRecommendation(recommendation).success)
-      failWorkoutAction("Choose a valid next-time recommendation.");
+      failAction("Choose a valid next-time recommendation.");
 
     const outcome = await db.transaction(async (tx) => {
       const [lockedSession] = await tx
@@ -850,7 +850,7 @@ export async function completeWorkoutSessionAction(
       }
       return { status };
     });
-    if (outcome.error) failWorkoutAction(outcome.error);
+    if (outcome.error) failAction(outcome.error);
     if (session.planId)
       await syncPlanCompletionState(db, {
         planId: session.planId,
@@ -977,8 +977,8 @@ export async function deleteCompletedWorkoutSessionAction(formData: FormData) {
 
 export async function removeSetAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = workoutSetMutationSchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -986,14 +986,14 @@ export async function removeSetAction(
     });
 
     if (!parsedInput.success) {
-      failWorkoutAction(getValidationMessage(parsedInput.error));
+      failAction(getValidationMessage(parsedInput.error));
     }
 
     const { sessionId, setId } = parsedInput.data;
     const setRecord = await requireSetForOpenSession(user.id, setId);
 
     if (!setRecord || setRecord.sessionId !== sessionId) {
-      failWorkoutAction(
+      failAction(
         "Workout set no longer exists or the session is closed.",
       );
     }
@@ -1010,7 +1010,7 @@ export async function removeSetAction(
         .orderBy(workoutSets.setNumber);
 
       if (entrySets.length <= 1) {
-        failWorkoutAction("An exercise entry must keep at least one set.");
+        failAction("An exercise entry must keep at least one set.");
       }
 
       await tx.delete(workoutSets).where(eq(workoutSets.id, setId));
@@ -1043,8 +1043,8 @@ export async function removeSetAction(
 
 export async function removeExerciseEntryAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = workoutEntrySchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -1052,14 +1052,14 @@ export async function removeExerciseEntryAction(
     });
 
     if (!parsedInput.success) {
-      failWorkoutAction(getValidationMessage(parsedInput.error));
+      failAction(getValidationMessage(parsedInput.error));
     }
 
     const { sessionId, entryId } = parsedInput.data;
     const entry = await requireEntryForOpenSession(user.id, entryId);
 
     if (!entry || entry.sessionId !== sessionId) {
-      failWorkoutAction(
+      failAction(
         "Workout exercise entry no longer exists or the session is closed.",
       );
     }

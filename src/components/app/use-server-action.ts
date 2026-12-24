@@ -3,13 +3,11 @@
 import { useCallback, useTransition } from "react";
 import { unstable_rethrow } from "next/navigation";
 
-import type { WorkoutActionResult } from "@/features/workouts/action-result";
+import type { ActionResult } from "@/lib/action-result";
 
-export type WorkoutAction = (
-  formData: FormData,
-) => Promise<WorkoutActionResult>;
+import type { Notice } from "./notices";
 
-export type Notice = { severity: "error" | "success"; text: string };
+export type ServerAction = (formData: FormData) => Promise<ActionResult>;
 
 type RunOptions = {
   /** Runs inside the transition, before the request. */
@@ -17,13 +15,13 @@ type RunOptions = {
   onSuccess?: () => void;
 };
 
-/** Runs a workout action in place: the page keeps its position and its input. */
-export function useWorkoutAction(notify: (notice: Notice) => void) {
+/** Runs a server action in place: the page keeps its position and its input. */
+export function useServerAction(notify: (notice: Notice) => void) {
   const [isPending, startTransition] = useTransition();
 
   const run = useCallback(
     (
-      action: WorkoutAction,
+      action: ServerAction,
       fields: Record<string, string | string[]>,
       { optimistic, onSuccess }: RunOptions = {},
     ) => {
