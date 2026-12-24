@@ -251,10 +251,8 @@ describe("statistics core", () => {
     ]);
     expect(result.selectedExercise).toEqual({
       category: "Push",
-      chartHelpText:
-        "Line shows the heaviest logged set in each finished workout.",
       chartMetric: "load",
-      chartMetricLabel: "Best load",
+      chartMetricLabel: "Heaviest set",
       details: [
         {
           bestSetLabel: "95 kg · 6 reps",
@@ -362,7 +360,7 @@ describe("statistics core", () => {
       buildExerciseProgression(bodyweightSessions, "snapshot:pull up"),
     ).toMatchObject({
       chartMetric: "load",
-      chartMetricLabel: "Best effective load",
+      chartMetricLabel: "Heaviest with bodyweight",
       details: [
         {
           bestSetLabel: "85 kg total (+5 BW) · 12 reps",
@@ -378,7 +376,7 @@ describe("statistics core", () => {
       ),
     ).toMatchObject({
       chartMetric: "duration",
-      chartMetricLabel: "Longest duration",
+      chartMetricLabel: "Longest set",
       details: [
         {
           bestSetLabel: "1 reps · 90 sec",
@@ -389,7 +387,7 @@ describe("statistics core", () => {
     });
   });
 
-  it("returns safe empty states when no sessions or no matching exercise exist", () => {
+  it("returns safe empty states, and the most trained exercise when none matches", () => {
     expect(
       getStatisticsPageDataFromSessions([], {
         exerciseKey: benchExerciseId,
@@ -447,8 +445,8 @@ describe("statistics core", () => {
           exerciseKey: "missing",
           range: "all",
         },
-      ).selectedExercise,
-    ).toBeNull();
+      ).selectedExercise?.exerciseKey,
+    ).toBe(benchExerciseId);
   });
 
   it("keeps legacy bodyweight sessions out of new load metrics", () => {

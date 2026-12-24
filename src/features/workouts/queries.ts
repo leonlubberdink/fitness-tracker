@@ -3,7 +3,16 @@ import {
   recordedWorkSetPredicate,
   openSessionPredicate,
 } from "@/features/workouts/predicates";
-import { getTableColumns, and, asc, desc, eq, inArray } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  sql,
+} from "drizzle-orm";
 import { notFound } from "next/navigation";
 
 import { db } from "@/db/client";
@@ -240,65 +249,114 @@ export async function requireWorkoutSessionForLogging(
   return session;
 }
 
-type CompletedWorkoutSessionRow = {
-  id: string;
-  performedOn: string;
-  bodyweightKg: number | null;
-  startedAt: Date;
-  completedAt: Date | null;
-  endedAt: Date | null;
-  status: typeof workoutSessions.$inferSelect.status;
+const closedSessionColumns = {
+  id: workoutSessions.id,
+  performedOn: workoutSessions.performedOn,
+  bodyweightKg: workoutSessions.bodyweightKg,
+  startedAt: workoutSessions.startedAt,
+  // Older workouts have only a completion time.
+  endedAt:
+    sql<Date | null>`coalesce(${workoutSessions.endedAt}, ${workoutSessions.completedAt})`.mapWith(
+      workoutSessions.endedAt,
+    ),
+  status: workoutSessions.status,
+  workoutName: workoutTemplates.name,
 };
 
-type CompletedWorkoutEntry = ReturnType<typeof groupEntriesWithSets>[number];
-
-type CompletedWorkoutSession = CompletedWorkoutSessionRow & {
-  exerciseCount: number;
-  totalSets: number;
-  workingSets: number;
-  warmupSets: number;
-  unclassifiedSets: number;
-  entries: CompletedWorkoutEntry[];
-};
-
-export async function getCompletedWorkoutHistoryForUser(
-  userId: string,
-  limit = 30,
+/** The workout's name, or its first exercise when no workout is linked. */
+function getSessionName(
+  workoutName: string | null,
+  firstExerciseName: string | null | undefined,
 ) {
-  const sessionRows = await db
-    .select({
-      id: workoutSessions.id,
-      performedOn: workoutSessions.performedOn,
-      bodyweightKg: workoutSessions.bodyweightKg,
-      startedAt: workoutSessions.startedAt,
-      completedAt: workoutSessions.completedAt,
-      endedAt: workoutSessions.endedAt,
-      status: workoutSessions.status,
-    })
-    .from(workoutSessions)
-    .where(and(eq(workoutSessions.userId, userId), closedSessionPredicate()))
-    .orderBy(
-      desc(workoutSessions.performedOn),
-      desc(workoutSessions.startedAt),
-      desc(workoutSessions.id),
-    )
-    .limit(limit);
+  return workoutName ?? firstExerciseName ?? "Workout";
+}
 
-  if (sessionRows.length === 0) {
-    return [];
+export async function getWorkoutHistoryForUser(userId: string) {
+  const [sessions, entries] = await Promise.all([
+    db
+      .select(closedSessionColumns)
+      .from(workoutSessions)
+      .leftJoin(
+        workoutTemplates,
+        eq(workoutSessions.workoutTemplateId, workoutTemplates.id),
+      )
+      .where(and(eq(workoutSessions.userId, userId), closedSessionPredicate()))
+      .orderBy(
+        desc(workoutSessions.performedOn),
+        desc(workoutSessions.startedAt),
+        desc(workoutSessions.id),
+      ),
+    db
+      .select({
+        sessionId: workoutExerciseEntries.workoutSessionId,
+        name: workoutExerciseEntries.exerciseNameSnapshot,
+        setCount: count(workoutSets.id),
+      })
+      .from(workoutExerciseEntries)
+      .innerJoin(
+        workoutSessions,
+        eq(workoutExerciseEntries.workoutSessionId, workoutSessions.id),
+      )
+      .leftJoin(
+        workoutSets,
+        eq(workoutSets.workoutExerciseEntryId, workoutExerciseEntries.id),
+      )
+      .where(and(eq(workoutSessions.userId, userId), closedSessionPredicate()))
+      .groupBy(workoutExerciseEntries.id)
+      .orderBy(asc(workoutExerciseEntries.sortOrder)),
+  ]);
+  const totals = new Map<string, { firstName: string; setCount: number }>();
+
+  for (const entry of entries) {
+    const total = totals.get(entry.sessionId);
+
+    if (total) {
+      total.setCount += entry.setCount;
+    } else {
+      totals.set(entry.sessionId, {
+        firstName: entry.name,
+        setCount: entry.setCount,
+      });
+    }
   }
 
-  const sessionIds = sessionRows.map((session) => session.id);
+  return sessions.map(({ workoutName, ...session }) => ({
+    ...session,
+    name: getSessionName(workoutName, totals.get(session.id)?.firstName),
+    setCount: totals.get(session.id)?.setCount ?? 0,
+  }));
+}
+
+export async function requireClosedWorkoutSession(
+  userId: string,
+  sessionId: string,
+) {
+  const [session] = await db
+    .select(closedSessionColumns)
+    .from(workoutSessions)
+    .leftJoin(
+      workoutTemplates,
+      eq(workoutSessions.workoutTemplateId, workoutTemplates.id),
+    )
+    .where(
+      and(
+        eq(workoutSessions.id, sessionId),
+        eq(workoutSessions.userId, userId),
+        closedSessionPredicate(),
+      ),
+    )
+    .limit(1);
+
+  if (!session) {
+    notFound();
+  }
 
   const [entryRows, setRows] = await Promise.all([
     db
-      .select(getTableColumns(workoutExerciseEntries))
+      .select()
       .from(workoutExerciseEntries)
-      .where(inArray(workoutExerciseEntries.workoutSessionId, sessionIds))
-      .orderBy(
-        desc(workoutExerciseEntries.workoutSessionId),
-        asc(workoutExerciseEntries.sortOrder),
-      ),
+      .where(eq(workoutExerciseEntries.workoutSessionId, sessionId))
+      .orderBy(asc(workoutExerciseEntries.sortOrder)),
     db
       .select(getTableColumns(workoutSets))
       .from(workoutSets)
@@ -306,80 +364,14 @@ export async function getCompletedWorkoutHistoryForUser(
         workoutExerciseEntries,
         eq(workoutSets.workoutExerciseEntryId, workoutExerciseEntries.id),
       )
-      .where(inArray(workoutExerciseEntries.workoutSessionId, sessionIds))
-      .orderBy(
-        desc(workoutExerciseEntries.workoutSessionId),
-        asc(workoutExerciseEntries.sortOrder),
-        asc(workoutSets.setNumber),
-      ),
+      .where(eq(workoutExerciseEntries.workoutSessionId, sessionId))
+      .orderBy(asc(workoutSets.setNumber)),
   ]);
+  const { workoutName, ...details } = session;
 
-  const entriesWithSets = groupEntriesWithSets(entryRows, setRows, new Map());
-  const entriesBySessionId = new Map<string, CompletedWorkoutEntry[]>();
-
-  for (const entry of entriesWithSets) {
-    const sessionEntries = entriesBySessionId.get(entry.workoutSessionId) ?? [];
-    sessionEntries.push(entry);
-    entriesBySessionId.set(entry.workoutSessionId, sessionEntries);
-  }
-
-  const completedSessions: CompletedWorkoutSession[] = sessionRows.map(
-    (session) => {
-      const entries = entriesBySessionId.get(session.id) ?? [];
-      const totalSets = entries.reduce(
-        (count, entry) => count + entry.sets.length,
-        0,
-      );
-
-      return {
-        ...session,
-        entries,
-        exerciseCount: entries.length,
-        totalSets,
-        workingSets: entries
-          .flatMap((entry) => entry.sets)
-          .filter(
-            (set) =>
-              set.setType === "working" &&
-              set.reps !== null &&
-              set.weight !== null,
-          ).length,
-        warmupSets: entries
-          .flatMap((entry) => entry.sets)
-          .filter(
-            (set) =>
-              set.setType === "warmup" &&
-              set.reps !== null &&
-              set.weight !== null,
-          ).length,
-        unclassifiedSets: entries
-          .flatMap((entry) => entry.sets)
-          .filter((set) => set.setType === null).length,
-      };
-    },
-  );
-
-  const historyByDate = new Map<
-    string,
-    {
-      performedOn: string;
-      sessions: CompletedWorkoutSession[];
-    }
-  >();
-
-  for (const session of completedSessions) {
-    const dateGroup = historyByDate.get(session.performedOn);
-
-    if (dateGroup) {
-      dateGroup.sessions.push(session);
-      continue;
-    }
-
-    historyByDate.set(session.performedOn, {
-      performedOn: session.performedOn,
-      sessions: [session],
-    });
-  }
-
-  return Array.from(historyByDate.values());
+  return {
+    ...details,
+    name: getSessionName(workoutName, entryRows[0]?.exerciseNameSnapshot),
+    entries: groupEntriesWithSets(entryRows, setRows, new Map()),
+  };
 }

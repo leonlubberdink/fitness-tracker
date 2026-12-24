@@ -7,7 +7,7 @@ import {
 
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -87,55 +87,6 @@ function getStringListValue(formData: FormData, key: string) {
 
 function getValidationMessage(error: { issues?: Array<{ message: string }> }) {
   return error.issues?.[0]?.message ?? "Invalid input.";
-}
-
-function redirectToTemplateEditor(
-  templateId: string,
-  {
-    error,
-    success,
-  }: {
-    error?: string;
-    success?: string;
-  } = {},
-): never {
-  const searchParams = new URLSearchParams();
-
-  if (error) {
-    searchParams.set("error", error);
-  }
-
-  if (success) {
-    searchParams.set("success", success);
-  }
-
-  const queryString = searchParams.toString();
-  redirect(
-    queryString
-      ? `/workouts/templates/${templateId}?${queryString}`
-      : `/workouts/templates/${templateId}`,
-  );
-}
-
-function redirectToHistory({
-  error,
-  success,
-}: {
-  error?: string;
-  success?: string;
-} = {}): never {
-  const searchParams = new URLSearchParams();
-
-  if (error) {
-    searchParams.set("error", error);
-  }
-
-  if (success) {
-    searchParams.set("success", success);
-  }
-
-  const queryString = searchParams.toString();
-  redirect(queryString ? `/history?${queryString}` : "/history");
 }
 
 async function requireTemplateForUser(userId: string, templateId: string) {
@@ -848,52 +799,7 @@ async function getSessionExerciseSourcesForTemplate({
   return entries;
 }
 
-export async function saveActiveWorkoutAsTemplateAction(
-  formData: FormData,
-): Promise<ActionResult> {
-  return runAction(async () => {
-    const user = await requireUser();
-    const parsedInput = saveWorkoutAsTemplateSchema.safeParse({
-      sessionId: getStringValue(formData, "sessionId"),
-      name: getStringValue(formData, "name"),
-    });
-
-    if (!parsedInput.success) {
-      failAction(getValidationMessage(parsedInput.error));
-    }
-
-    const { sessionId, name } = parsedInput.data;
-    const exerciseSources = await getSessionExerciseSourcesForTemplate({
-      userId: user.id,
-      sessionId,
-      completed: false,
-    });
-
-    if (!exerciseSources) {
-      failAction("Workout session no longer exists or is already completed.");
-    }
-
-    const result = await createTemplateFromExerciseSources({
-      userId: user.id,
-      name,
-      description: null,
-      exerciseSources,
-    });
-
-    if (result.error) {
-      failAction(result.error);
-    }
-
-    revalidatePath("/workouts");
-
-    // Never leave a running workout; the missing fields can be filled in later.
-    return result.requiresCompletion
-      ? "Saved. Add sets and rest to every exercise before you start it."
-      : "Saved as a new workout.";
-  });
-}
-
-export async function saveCompletedWorkoutAsTemplateAction(formData: FormData) {
+async function saveSessionAsTemplate(formData: FormData, completed: boolean) {
   const user = await requireUser();
   const parsedInput = saveWorkoutAsTemplateSchema.safeParse({
     sessionId: getStringValue(formData, "sessionId"),
@@ -901,50 +807,22 @@ export async function saveCompletedWorkoutAsTemplateAction(formData: FormData) {
   });
 
   if (!parsedInput.success) {
-    redirectToHistory({ error: getValidationMessage(parsedInput.error) });
+    failAction(getValidationMessage(parsedInput.error));
   }
 
   const { sessionId, name } = parsedInput.data;
   const exerciseSources = await getSessionExerciseSourcesForTemplate({
     userId: user.id,
     sessionId,
-    completed: true,
+    completed,
   });
 
   if (!exerciseSources) {
-    redirectToHistory({ error: "Finished workout no longer exists." });
-  }
-
-  const sourceError = validateTemplateExerciseSources(exerciseSources);
-
-  if (sourceError) {
-    redirectToHistory({ error: sourceError });
-  }
-
-  const exerciseIds = [
-    ...new Set(
-      exerciseSources
-        .map((source) => source.exerciseId)
-        .filter((exerciseId): exerciseId is string => exerciseId !== null),
-    ),
-  ];
-
-  if (exerciseIds.length > 0) {
-    const currentExercises = await db
-      .select({
-        id: exercises.id,
-      })
-      .from(exercises)
-      .where(
-        and(eq(exercises.userId, user.id), inArray(exercises.id, exerciseIds)),
-      );
-
-    if (currentExercises.length !== exerciseIds.length) {
-      redirectToHistory({
-        error:
-          "This workout includes an exercise that no longer exists. It cannot become a template.",
-      });
-    }
+    failAction(
+      completed
+        ? "This workout no longer exists."
+        : "This workout no longer exists or is already finished.",
+    );
   }
 
   const result = await createTemplateFromExerciseSources({
@@ -955,19 +833,25 @@ export async function saveCompletedWorkoutAsTemplateAction(formData: FormData) {
   });
 
   if (result.error) {
-    redirectToHistory({ error: result.error });
-  }
-
-  if (result.requiresCompletion) {
-    revalidatePath("/workouts");
-    revalidatePath(`/workouts/templates/${result.templateId}`);
-    redirectToTemplateEditor(result.templateId, {
-      success:
-        "Template created. Complete the missing prescription fields before starting it.",
-    });
+    failAction(result.error);
   }
 
   revalidatePath("/workouts");
-  revalidatePath("/history");
-  redirectToHistory({ success: "Workout saved as a template." });
+
+  // Never leave the page for this; the missing fields can be filled in later.
+  return result.requiresCompletion
+    ? "Saved. Add sets and rest to every exercise before you start it."
+    : "Saved as a new workout.";
+}
+
+export async function saveActiveWorkoutAsTemplateAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(() => saveSessionAsTemplate(formData, false));
+}
+
+export async function saveCompletedWorkoutAsTemplateAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(() => saveSessionAsTemplate(formData, true));
 }

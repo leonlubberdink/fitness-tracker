@@ -31,11 +31,7 @@ import {
   parseRequiredBodyweightKg,
 } from "./bodyweight";
 
-import {
-  failAction,
-  runAction,
-  type ActionResult,
-} from "@/lib/action-result";
+import { failAction, runAction, type ActionResult } from "@/lib/action-result";
 import { resolveSessionOutcome, type SessionOutcome } from "./completion";
 import type { LoadRecommendation } from "./load-recommendations";
 import { getOpenWorkoutSessionForUser } from "./queries";
@@ -275,9 +271,7 @@ export async function addExerciseEntryAction(
     const session = await requireOpenSession(user.id, sessionId);
 
     if (!session) {
-      failAction(
-        "Workout session no longer exists or is already completed.",
-      );
+      failAction("Workout session no longer exists or is already completed.");
     }
 
     const [exercise] = await db
@@ -357,9 +351,7 @@ export async function updateWorkoutSessionBodyweightAction(
     const session = await requireOpenSession(user.id, sessionId);
 
     if (!session) {
-      failAction(
-        "Workout session no longer exists or is already completed.",
-      );
+      failAction("Workout session no longer exists or is already completed.");
     }
 
     const bodyweightInput = parseRequiredBodyweightKg(
@@ -419,8 +411,7 @@ export async function createSetAction(
     const observations = parseSetObservations(formData);
     if (!observations.success)
       failAction(getValidationMessage(observations.error));
-    if (observations.data.setType === null)
-      failAction("Choose a set type.");
+    if (observations.data.setType === null) failAction("Choose a set type.");
 
     const metricInput = parseWorkoutSetFields(entry.unit, {
       reps: getStringValue(formData, "reps"),
@@ -494,9 +485,7 @@ export async function advanceWorkoutExerciseAction(
     const session = await requireOpenSession(user.id, sessionId);
 
     if (!session) {
-      failAction(
-        "Workout session no longer exists or is already completed.",
-      );
+      failAction("Workout session no longer exists or is already completed.");
     }
 
     const { currentEntry, entries } = await getActiveEntryForSession(sessionId);
@@ -593,9 +582,7 @@ export async function reorderWorkoutEntriesAction(
     const session = await requireOpenSession(user.id, sessionId);
 
     if (!session) {
-      failAction(
-        "Workout session no longer exists or is already completed.",
-      );
+      failAction("Workout session no longer exists or is already completed.");
     }
 
     const entries = await db
@@ -686,9 +673,7 @@ export async function updateSetAction(
     const setRecord = await requireSetForOpenSession(user.id, setId);
 
     if (!setRecord || setRecord.sessionId !== sessionId) {
-      failAction(
-        "Workout set no longer exists or the session is closed.",
-      );
+      failAction("Workout set no longer exists or the session is closed.");
     }
 
     const observations = parseSetObservations(formData);
@@ -874,105 +859,112 @@ export async function completeWorkoutSessionAction(
   });
 }
 
-export async function deleteCompletedWorkoutSessionAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = workoutSessionIdSchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-  });
-
-  if (!parsedInput.success) {
-    redirect("/history");
-  }
-
-  const { sessionId } = parsedInput.data;
-  const session = await requireCompletedSession(user.id, sessionId);
-
-  if (!session) {
-    redirect("/history");
-  }
-
-  let linkedPlanId: string | null = null;
-
-  if (session.planId && session.planWorkoutId) {
-    const [linkedPlan] = await db
-      .select({
-        id: plans.id,
-        status: plans.status,
-      })
-      .from(plans)
-      .where(eq(plans.id, session.planId))
-      .limit(1);
-
-    if (linkedPlan?.status === "completed") {
-      const [otherActivePlan] = await db
-        .select({
-          id: plans.id,
-        })
-        .from(plans)
-        .where(
-          and(
-            eq(plans.userId, user.id),
-            eq(plans.status, "active"),
-            ne(plans.id, linkedPlan.id),
-          ),
-        )
-        .limit(1);
-
-      if (otherActivePlan) {
-        redirect(
-          `/history?error=${encodeURIComponent("Finish or archive your current active plan before deleting this linked workout.")}`,
-        );
-      }
-    }
-
-    await db.transaction(async (tx) => {
-      await tx
-        .update(planWorkouts)
-        .set({
-          completedAt: null,
-          linkedWorkoutSessionId: null,
-          state: "planned",
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(planWorkouts.id, session.planWorkoutId as string),
-            eq(planWorkouts.planId, session.planId as string),
-          ),
-        );
-
-      if (linkedPlan?.status === "completed") {
-        await tx
-          .update(plans)
-          .set({
-            completedAt: null,
-            status: "active",
-            updatedAt: new Date(),
-          })
-          .where(eq(plans.id, linkedPlan.id));
-      }
-
-      await tx.delete(workoutSessions).where(eq(workoutSessions.id, sessionId));
+export async function deleteCompletedWorkoutSessionAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser();
+    const parsedInput = workoutSessionIdSchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
     });
 
-    linkedPlanId = session.planId;
-  } else {
-    await db.delete(workoutSessions).where(eq(workoutSessions.id, sessionId));
-  }
+    if (!parsedInput.success) {
+      failAction("Choose a workout to delete.");
+    }
 
-  logInfo("workout.session.deleted", {
-    userId: user.id,
-    sessionId,
-    source: "history",
+    const { sessionId } = parsedInput.data;
+    const session = await requireCompletedSession(user.id, sessionId);
+
+    if (!session) {
+      failAction("This workout no longer exists.");
+    }
+
+    let linkedPlanId: string | null = null;
+
+    if (session.planId && session.planWorkoutId) {
+      const [linkedPlan] = await db
+        .select({
+          id: plans.id,
+          status: plans.status,
+        })
+        .from(plans)
+        .where(eq(plans.id, session.planId))
+        .limit(1);
+
+      if (linkedPlan?.status === "completed") {
+        const [otherActivePlan] = await db
+          .select({
+            id: plans.id,
+          })
+          .from(plans)
+          .where(
+            and(
+              eq(plans.userId, user.id),
+              eq(plans.status, "active"),
+              ne(plans.id, linkedPlan.id),
+            ),
+          )
+          .limit(1);
+
+        if (otherActivePlan) {
+          failAction(
+            "Finish or archive your current plan first. This workout belongs to an earlier one.",
+          );
+        }
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(planWorkouts)
+          .set({
+            completedAt: null,
+            linkedWorkoutSessionId: null,
+            state: "planned",
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(planWorkouts.id, session.planWorkoutId as string),
+              eq(planWorkouts.planId, session.planId as string),
+            ),
+          );
+
+        if (linkedPlan?.status === "completed") {
+          await tx
+            .update(plans)
+            .set({
+              completedAt: null,
+              status: "active",
+              updatedAt: new Date(),
+            })
+            .where(eq(plans.id, linkedPlan.id));
+        }
+
+        await tx
+          .delete(workoutSessions)
+          .where(eq(workoutSessions.id, sessionId));
+      });
+
+      linkedPlanId = session.planId;
+    } else {
+      await db.delete(workoutSessions).where(eq(workoutSessions.id, sessionId));
+    }
+
+    logInfo("workout.session.deleted", {
+      userId: user.id,
+      sessionId,
+      source: "history",
+    });
+
+    revalidatePath("/");
+    revalidatePath("/history");
+    revalidatePath("/plans");
+    if (linkedPlanId) {
+      revalidatePath(`/plans/${linkedPlanId}`);
+    }
+    revalidatePath("/statistics");
+    redirect(`/history?success=${encodeURIComponent("Workout deleted.")}`);
   });
-
-  revalidatePath("/");
-  revalidatePath("/history");
-  revalidatePath("/plans");
-  if (linkedPlanId) {
-    revalidatePath(`/plans/${linkedPlanId}`);
-  }
-  revalidatePath("/statistics");
 }
 
 export async function removeSetAction(
@@ -993,9 +985,7 @@ export async function removeSetAction(
     const setRecord = await requireSetForOpenSession(user.id, setId);
 
     if (!setRecord || setRecord.sessionId !== sessionId) {
-      failAction(
-        "Workout set no longer exists or the session is closed.",
-      );
+      failAction("Workout set no longer exists or the session is closed.");
     }
 
     await db.transaction(async (tx) => {

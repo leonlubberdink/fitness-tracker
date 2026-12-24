@@ -15,7 +15,6 @@ export default async function AppLayout({
 
   return (
     <AppShell
-      email={user.email}
       activeWorkoutHref={activeWorkoutHref}
       userTimeZone={user.timeZone}
     >

@@ -98,9 +98,8 @@ test.describe("complete strength history export", () => {
     );
     await page.goto("/history");
     const downloadPromise = page.waitForEvent("download");
-    await page
-      .getByRole("button", { name: "Export all history (JSON)" })
-      .click();
+    await page.getByRole("button", { name: "Export history" }).click();
+    await page.getByRole("button", { name: "Download as JSON" }).click();
     const download = await downloadPromise;
     const path = await download.path();
     expect(path).not.toBeNull();
@@ -178,7 +177,7 @@ test.describe("complete strength history export", () => {
       .getByRole("button", { name: "Finish workout", exact: true })
       .click();
     await expect(page).toHaveURL("/history");
-    await expect(page.getByText("partial", { exact: true })).toBeVisible();
+    await expect(page.getByText("Partly done")).toBeVisible();
     const document = await fetchExport(page);
     expect(validate(document), JSON.stringify(validate.errors)).toBe(true);
     expect(document.sessions).toHaveLength(1);
