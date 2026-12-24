@@ -39,7 +39,8 @@ export function AppShell({
     <Box sx={{ minHeight: "100dvh", color: "text.primary" }}>
       <UserTimeZoneSync initialTimeZone={userTimeZone} />
 
-      <AppBar position="sticky" elevation={0}>
+      {/* "app-chrome" is hidden while the workout screen is open. */}
+      <AppBar className="app-chrome" position="sticky" elevation={0}>
         <Container
           maxWidth={false}
           sx={{
@@ -103,6 +104,7 @@ export function AppShell({
       </AppBar>
 
       <Container
+        className="app-chrome"
         maxWidth={false}
         sx={{
           px: { xs: 2, md: 3 },

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -106,71 +106,65 @@ import { PlannedExerciseOrderList } from "./planned-exercise-order-list";
 
 describe("PlannedExerciseOrderList", () => {
   const entries = [
-    {
-      exerciseCategorySnapshot: "Push",
-      exerciseNameSnapshot: "Bench press",
-      id: "entry-current",
-      unitSnapshot: "kg" as const,
-    },
-    {
-      exerciseCategorySnapshot: "Pull",
-      exerciseNameSnapshot: "Row",
-      id: "entry-next",
-      unitSnapshot: "kg" as const,
-    },
-    {
-      exerciseCategorySnapshot: "Legs",
-      exerciseNameSnapshot: "Squat",
-      id: "entry-later",
-      unitSnapshot: "kg" as const,
-    },
+    { id: "entry-current", name: "Bench press" },
+    { id: "entry-next", name: "Row" },
+    { id: "entry-later", name: "Squat" },
   ];
 
-  it("labels the first item as current and later items as next", () => {
+  function getRenderedOrder(container: HTMLElement) {
+    return Array.from(container.querySelectorAll("[data-draggable-id]")).map(
+      (element) => element.getAttribute("data-draggable-id"),
+    );
+  }
+
+  it("labels only the first item as current and opens the tapped one", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+
     render(
       <PlannedExerciseOrderList
-        sessionId="session-1"
         entries={entries}
-        reorderWorkoutEntriesAction={vi.fn()}
+        isSaving={false}
+        onSelect={onSelect}
+        onReorder={vi.fn()}
       />,
     );
 
-    expect(screen.getByText("Current")).toBeInTheDocument();
-    expect(screen.getByText("Next 1")).toBeInTheDocument();
-    expect(screen.getByText("Next 2")).toBeInTheDocument();
+    expect(screen.getAllByText("Current")).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "Row" }));
+
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("entry-next");
   });
 
-  it("submits the current exercise with upcoming exercises when it is moved down", async () => {
+  it("reports the new order, and restores the old one when saving fails", async () => {
     const user = userEvent.setup();
-    const reorderWorkoutEntriesAction = vi.fn();
+    const onReorder = vi.fn();
 
     const { container } = render(
       <PlannedExerciseOrderList
-        sessionId="session-1"
         entries={entries}
-        reorderWorkoutEntriesAction={reorderWorkoutEntriesAction}
+        isSaving={false}
+        onSelect={vi.fn()}
+        onReorder={onReorder}
       />,
     );
 
     await user.click(screen.getByRole("button", { name: "Move current down" }));
 
-    await waitFor(() => {
-      expect(reorderWorkoutEntriesAction).toHaveBeenCalledTimes(1);
-    });
+    const nextOrder = ["entry-next", "entry-current", "entry-later"];
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(
+      nextOrder,
+      expect.any(Function),
+    );
+    expect(getRenderedOrder(container)).toEqual(nextOrder);
 
-    const formData = reorderWorkoutEntriesAction.mock.calls[0]?.[0] as FormData;
+    act(() => onReorder.mock.calls[0][1]());
 
-    expect(formData.get("sessionId")).toBe("session-1");
-    expect(formData.getAll("entryId")).toEqual([
-      "entry-next",
+    expect(getRenderedOrder(container)).toEqual([
       "entry-current",
+      "entry-next",
       "entry-later",
     ]);
-    expect(
-      Array.from(container.querySelectorAll("[data-draggable-id]")).map(
-        (element) => element.getAttribute("data-draggable-id"),
-      ),
-    ).toEqual(["entry-next", "entry-current", "entry-later"]);
-    expect(screen.getAllByText("Current")).toHaveLength(1);
   });
 });

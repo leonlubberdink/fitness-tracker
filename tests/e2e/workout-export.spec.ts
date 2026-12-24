@@ -55,7 +55,11 @@ test.describe("complete strength history export", () => {
         .getByRole("dialog", { name: "Start workout" })
         .getByRole("button", { name: "Start workout" })
         .click();
-      await page.getByRole("button", { name: outcome, exact: true }).click();
+      await page.getByRole("button", { name: "Workout options" }).click();
+      await page.getByRole("button", { name: /^End early/ }).click();
+      await page
+        .getByRole("button", { name: new RegExp(`^${outcome}`) })
+        .click();
       await expect(page).toHaveURL("/history");
     }
     const document = await fetchExport(page);
@@ -158,24 +162,29 @@ test.describe("complete strength history export", () => {
       .getByRole("dialog", { name: "Start workout" })
       .getByRole("button", { name: "Start workout" })
       .click();
-    const firstForm = page.locator("form").filter({
-      has: page.getByRole("button", { name: "Log first set", exact: true }),
-    });
-    await firstForm
-      .getByRole("textbox", { name: "Reps", exact: true })
-      .fill("6");
-    await firstForm
-      .getByRole("textbox", { name: "Weight (kg)", exact: true })
-      .fill("20");
-    await firstForm.getByLabel("RIR (optional)").fill("0");
-    await firstForm.getByRole("button", { name: "Log first set" }).click();
-    const nextForm = page.locator("form").filter({
-      has: page.getByRole("button", { name: "Log next set", exact: true }),
-    });
-    await expect(nextForm.getByLabel("RIR (optional)")).toHaveValue("");
-    await nextForm.getByLabel("RIR (optional)").fill("3");
-    await nextForm.getByRole("button", { name: "Log next set" }).click();
-    await page.getByRole("button", { name: "Keep", exact: true }).click();
+    const sets = page.getByRole("list", { name: "Sets" });
+    await page.getByRole("textbox", { name: "Reps", exact: true }).fill("6");
+    await page.getByRole("textbox", { name: "Weight, kg" }).fill("20");
+    await page.getByRole("button", { name: "0 reps left" }).click();
+    await page.getByRole("button", { name: "Log set 1" }).click();
+    await expect(
+      sets.getByRole("button", { name: /^Edit set 1/ }),
+    ).toBeEnabled();
+    // The optional value is cleared, so it is never carried over by accident.
+    await expect(
+      page.getByRole("button", { name: "0 reps left" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: "3 reps left" }).click();
+    await page.getByRole("button", { name: "Log set 2" }).click();
+    await expect(
+      sets.getByRole("button", { name: /^Edit set 2/ }),
+    ).toBeEnabled();
+    await page.getByRole("button", { name: "Workout options" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Finish workout" })
+      .click();
+    await page.getByRole("button", { name: "Same", exact: true }).click();
     await page
       .getByRole("button", { name: "Finish workout", exact: true })
       .click();

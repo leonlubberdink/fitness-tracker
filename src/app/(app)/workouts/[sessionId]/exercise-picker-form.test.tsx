@@ -28,28 +28,23 @@ const initialExercises = [
 ];
 
 describe("ExercisePickerForm", () => {
-  it("shows initial matches and enables submission after selecting an exercise", async () => {
+  it("shows initial matches and adds an exercise with one tap", async () => {
     const user = userEvent.setup();
+    const onAdd = vi.fn();
 
     render(
       <ExercisePickerForm
-        sessionId="session-1"
         initialExercises={initialExercises}
-        addExerciseEntryAction={vi.fn()}
+        isAdding={false}
+        onAdd={onAdd}
       />,
     );
 
     expect(screen.getByText("Bench Press")).toBeVisible();
-    expect(screen.getByText("Pull Up")).toBeVisible();
 
-    const submitButton = screen.getByRole("button", { name: "Add to workout" });
-    expect(submitButton).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /Pull Up/ }));
 
-    await user.click(screen.getByRole("button", { name: /Pull Up.*BW/ }));
-
-    expect(screen.getByText("Pull Up")).toBeVisible();
-    expect(screen.getByText("BW")).toBeVisible();
-    expect(submitButton).toBeEnabled();
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith(initialExercises[1]);
   });
 
   it("loads remote search results after the debounce interval", async () => {
@@ -69,13 +64,13 @@ describe("ExercisePickerForm", () => {
 
     render(
       <ExercisePickerForm
-        sessionId="session-1"
         initialExercises={initialExercises}
-        addExerciseEntryAction={vi.fn()}
+        isAdding={false}
+        onAdd={vi.fn()}
       />,
     );
 
-    fireEvent.change(screen.getByLabelText("Exercise"), {
+    fireEvent.change(screen.getByLabelText("Search"), {
       target: { value: "cable" },
     });
 
@@ -88,13 +83,13 @@ describe("ExercisePickerForm", () => {
 
     render(
       <ExercisePickerForm
-        sessionId="session-1"
         initialExercises={initialExercises}
-        addExerciseEntryAction={vi.fn()}
+        isAdding={false}
+        onAdd={vi.fn()}
       />,
     );
 
-    fireEvent.change(screen.getByLabelText("Exercise"), {
+    fireEvent.change(screen.getByLabelText("Search"), {
       target: { value: "row" },
     });
 
@@ -104,13 +99,13 @@ describe("ExercisePickerForm", () => {
   it("restores the initial matches when the search query becomes empty", async () => {
     render(
       <ExercisePickerForm
-        sessionId="session-1"
         initialExercises={initialExercises}
-        addExerciseEntryAction={vi.fn()}
+        isAdding={false}
+        onAdd={vi.fn()}
       />,
     );
 
-    const input = screen.getByLabelText("Exercise");
+    const input = screen.getByLabelText("Search");
 
     fireEvent.change(input, { target: { value: "row" } });
     fireEvent.change(input, { target: { value: "" } });
@@ -119,7 +114,9 @@ describe("ExercisePickerForm", () => {
     expect(screen.getByText("Pull Up")).toBeVisible();
 
     await waitFor(() => {
-      expect(screen.queryByText("Search request failed.")).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("Search request failed."),
+      ).not.toBeInTheDocument();
     });
   });
 });

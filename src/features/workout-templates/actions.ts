@@ -22,6 +22,11 @@ import {
   workoutTemplates,
 } from "@/db/schema";
 import { requireUser } from "@/features/auth/session";
+import {
+  failWorkoutAction,
+  runWorkoutAction,
+  type WorkoutActionResult,
+} from "@/features/workouts/action-result";
 import { formatStoredExerciseCategories } from "@/features/exercises/categories";
 import {
   hasIncompleteExercisePrescriptions,
@@ -135,34 +140,6 @@ function redirectToTemplateEditor(
     queryString
       ? `/workouts/templates/${templateId}?${queryString}`
       : `/workouts/templates/${templateId}`,
-  );
-}
-
-function redirectToWorkoutSession(
-  sessionId: string,
-  {
-    error,
-    success,
-  }: {
-    error?: string;
-    success?: string;
-  } = {},
-): never {
-  const searchParams = new URLSearchParams();
-
-  if (error) {
-    searchParams.set("error", error);
-  }
-
-  if (success) {
-    searchParams.set("success", success);
-  }
-
-  const queryString = searchParams.toString();
-  redirect(
-    queryString
-      ? `/workouts/${sessionId}?${queryString}`
-      : `/workouts/${sessionId}`,
   );
 }
 
@@ -991,61 +968,50 @@ async function getSessionExerciseSourcesForTemplate({
   return entries;
 }
 
-export async function saveActiveWorkoutAsTemplateAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = saveWorkoutAsTemplateSchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-    name: getStringValue(formData, "name"),
-  });
+export async function saveActiveWorkoutAsTemplateAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = saveWorkoutAsTemplateSchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+      name: getStringValue(formData, "name"),
+    });
 
-  if (!parsedInput.success) {
-    const sessionId = getStringValue(formData, "sessionId");
-    if (sessionId) {
-      redirectToWorkoutSession(sessionId, {
-        error: getValidationMessage(parsedInput.error),
-      });
+    if (!parsedInput.success) {
+      failWorkoutAction(getValidationMessage(parsedInput.error));
     }
 
-    redirectToWorkoutHub({ error: getValidationMessage(parsedInput.error) });
-  }
-
-  const { sessionId, name } = parsedInput.data;
-  const exerciseSources = await getSessionExerciseSourcesForTemplate({
-    userId: user.id,
-    sessionId,
-    completed: false,
-  });
-
-  if (!exerciseSources) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout session no longer exists or is already completed.",
+    const { sessionId, name } = parsedInput.data;
+    const exerciseSources = await getSessionExerciseSourcesForTemplate({
+      userId: user.id,
+      sessionId,
+      completed: false,
     });
-  }
 
-  const result = await createTemplateFromExerciseSources({
-    userId: user.id,
-    name,
-    description: null,
-    exerciseSources,
-  });
+    if (!exerciseSources) {
+      failWorkoutAction(
+        "Workout session no longer exists or is already completed.",
+      );
+    }
 
-  if (result.error) {
-    redirectToWorkoutSession(sessionId, { error: result.error });
-  }
+    const result = await createTemplateFromExerciseSources({
+      userId: user.id,
+      name,
+      description: null,
+      exerciseSources,
+    });
 
-  if (result.requiresCompletion) {
+    if (result.error) {
+      failWorkoutAction(result.error);
+    }
+
     revalidatePath("/workouts");
-    revalidatePath(`/workouts/templates/${result.templateId}`);
-    redirectToTemplateEditor(result.templateId, {
-      success:
-        "Template created. Complete the missing prescription fields before starting it.",
-    });
-  }
 
-  revalidatePath("/workouts");
-  revalidatePath(`/workouts/${sessionId}`);
-  redirectToWorkoutSession(sessionId, {
-    success: "Saved as a workout template.",
+    // Never leave a running workout; the missing fields can be filled in later.
+    return result.requiresCompletion
+      ? "Saved. Add sets and rest to every exercise before you start it."
+      : "Saved as a new workout.";
   });
 }
 

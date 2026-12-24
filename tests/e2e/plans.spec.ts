@@ -18,7 +18,9 @@ function getTodayWeekday() {
   return String(day === 0 ? 7 : day);
 }
 
-test("creates, starts, and launches a scheduled plan workout", async ({ page }) => {
+test("creates, starts, and launches a scheduled plan workout", async ({
+  page,
+}) => {
   const credentials = getE2ECredentials();
   resetE2EUserData(credentials);
   await loginAsE2EUser(page, credentials);
@@ -34,7 +36,9 @@ test("creates, starts, and launches a scheduled plan workout", async ({ page }) 
   await addExerciseToTemplate(page, exerciseName);
 
   await page.goto("/plans");
-  await expect(page.getByRole("heading", { name: "Plans", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Plans", exact: true }),
+  ).toBeVisible();
 
   await page.getByLabel("Plan name").fill(planName);
   await page.getByLabel("Goal").fill("Verify the first Playwright plan flow.");
@@ -42,7 +46,9 @@ test("creates, starts, and launches a scheduled plan workout", async ({ page }) 
   await page.getByRole("button", { name: "Create draft" }).click();
 
   await expect(page).toHaveURL(/\/plans\/.+/);
-  await expect(page.getByText("Plan created. Add workouts week by week.")).toBeVisible();
+  await expect(
+    page.getByText("Plan created. Add workouts week by week."),
+  ).toBeVisible();
   await expect(page.getByRole("heading", { name: planName })).toBeVisible();
 
   await page.locator('input[name="weekday"]').evaluate((element, value) => {
@@ -62,13 +68,21 @@ test("creates, starts, and launches a scheduled plan workout", async ({ page }) 
     page.getByRole("button", { name: "Start today's workout" }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: /Start (today's|scheduled) workout/i }).click();
+  await page
+    .getByRole("button", { name: /Start (today's|scheduled) workout/i })
+    .click();
   const startWorkoutDialog = page.getByRole("dialog", {
     name: "Start today's workout",
   });
   await expect(startWorkoutDialog).toBeVisible();
-  await startWorkoutDialog.getByRole("button", { name: "Start workout" }).click();
+  await startWorkoutDialog
+    .getByRole("button", { name: "Start workout" })
+    .click();
   await expect(page).toHaveURL(/\/workouts\/.+/);
-  await expect(page.getByRole("heading", { name: "Current workout." })).toBeVisible();
-  await expect(page.getByText(exerciseName, { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Workout options" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(exerciseName, { exact: true }).first(),
+  ).toBeVisible();
 });

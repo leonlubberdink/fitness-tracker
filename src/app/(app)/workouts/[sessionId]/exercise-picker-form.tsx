@@ -2,25 +2,19 @@
 
 import { useEffect, useState } from "react";
 
-import AddRounded from "@mui/icons-material/AddRounded";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import List from "@mui/material/List";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemText from "@mui/material/ListItemText";
-import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 
-import { FormStatusButton } from "@/components/app/FormStatusButtons";
-import {
-  formatExerciseUnitShort,
-  type ExerciseUnit,
-} from "@/lib/exercise-units";
+import { type ExerciseUnit } from "@/lib/exercise-units";
+import { night } from "@/nightTheme";
 
-type ExerciseOption = {
+export type ExerciseOption = {
   id: string;
   name: string;
   categories: string[];
@@ -33,25 +27,23 @@ type ExerciseSearchResponse = {
 };
 
 type ExercisePickerFormProps = {
-  sessionId: string;
   initialExercises: ExerciseOption[];
-  addExerciseEntryAction: (formData: FormData) => Promise<void>;
+  isAdding: boolean;
+  onAdd: (exercise: ExerciseOption) => void;
 };
 
 export function ExercisePickerForm({
-  sessionId,
   initialExercises,
-  addExerciseEntryAction,
+  isAdding,
+  onAdd,
 }: ExercisePickerFormProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedExercise, setSelectedExercise] = useState<ExerciseOption | null>(
-    null,
-  );
   const [results, setResults] = useState<ExerciseOption[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const normalizedQuery = searchQuery.trim();
-  const visibleResults = normalizedQuery.length === 0 ? initialExercises : results;
+  const visibleResults =
+    normalizedQuery.length === 0 ? initialExercises : results;
 
   useEffect(() => {
     if (normalizedQuery.length === 0) {
@@ -99,17 +91,8 @@ export function ExercisePickerForm({
     };
   }, [normalizedQuery]);
 
-  async function formAction(formData: FormData) {
-    await addExerciseEntryAction(formData);
-    setSearchQuery("");
-    setSelectedExercise(null);
-    setResults([]);
-    setErrorMessage("");
-  }
-
   function handleSearchChange(value: string) {
     setSearchQuery(value);
-    setSelectedExercise(null);
     setErrorMessage("");
 
     if (value.trim().length === 0) {
@@ -118,148 +101,57 @@ export function ExercisePickerForm({
     }
   }
 
-  function handleExerciseSelect(exercise: ExerciseOption) {
-    setSelectedExercise(exercise);
-    setSearchQuery(exercise.name);
-    setResults(initialExercises);
-    setErrorMessage("");
-  }
-
   return (
-    <Box component="form" action={formAction}>
-      <Stack spacing={2.5}>
-      <input type="hidden" name="sessionId" value={sessionId} />
-      <input
-        type="hidden"
-        name="exerciseId"
-        value={selectedExercise?.id ?? ""}
-        required
+    <Box sx={{ display: "flex", flexDirection: "column", minHeight: 0, pt: 2 }}>
+      <TextField
+        label="Search"
+        type="search"
+        value={searchQuery}
+        onChange={(event) => handleSearchChange(event.target.value)}
+        slotProps={{
+          input: {
+            endAdornment: isLoading ? <CircularProgress size={18} /> : null,
+          },
+        }}
+        fullWidth
       />
 
-        <TextField
-          label="Exercise"
-          type="search"
-          value={searchQuery}
-          onChange={(event) => handleSearchChange(event.target.value)}
-          placeholder="Search exercises by name"
-          fullWidth
-        />
-
-      {selectedExercise ? (
-          <Stack
-            spacing={1}
-            sx={{
-              p: 2,
-              borderRadius: "8px",
-              border: "1px solid",
-              borderColor: "divider",
-              bgcolor: "rgba(255,255,255,0.02)",
-            }}
-          >
-            <Typography variant="body1" fontWeight={700}>
-            {selectedExercise.name}
-            </Typography>
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Chip label={selectedExercise.category} variant="outlined" />
-              <Chip
-                label={formatExerciseUnitShort(selectedExercise.defaultUnit)}
-                color="primary"
-                variant="outlined"
-              />
-            </Stack>
-          </Stack>
-      ) : (
-          <Stack
-            spacing={1.5}
-            sx={{
-              p: 1.5,
-              borderRadius: "8px",
-              border: "1px solid",
-              borderColor: "divider",
-              bgcolor: "rgba(255,255,255,0.02)",
-            }}
-          >
-            <Stack
-              direction="row"
-              justifyContent="space-between"
-              alignItems="center"
-              px={1}
-            >
-              <Typography variant="overline" color="text.secondary">
-                Matches
-              </Typography>
-            {isLoading ? (
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <CircularProgress size={14} />
-                  <Typography variant="caption" color="text.secondary">
-                    Searching
-                  </Typography>
-                </Stack>
-            ) : null}
-            </Stack>
-
-          {visibleResults.length === 0 ? (
-              errorMessage ? (
-                <Alert severity="error" variant="outlined">
-                  {errorMessage}
-                </Alert>
-              ) : (
-                <Typography px={1} py={2} color="text.secondary">
-                  No exercises match that search.
+      {/* A fixed height keeps the sheet still while results change. */}
+      <Box sx={{ height: "52dvh", overflowY: "auto", mt: 2 }}>
+        {errorMessage ? (
+          <Alert severity="error" variant="outlined">
+            {errorMessage}
+          </Alert>
+        ) : visibleResults.length === 0 ? (
+          <Typography color="text.secondary" sx={{ px: 1, py: 4 }}>
+            {isLoading ? "Searching" : "No exercises found."}
+          </Typography>
+        ) : (
+          <List disablePadding>
+            {visibleResults.map((exercise) => (
+              <ListItemButton
+                key={exercise.id}
+                disabled={isAdding}
+                onClick={() => onAdd(exercise)}
+                sx={{
+                  minHeight: 54,
+                  px: 1,
+                  gap: 3,
+                  borderBottom: `1px solid ${night.line}`,
+                }}
+              >
+                <ListItemText
+                  primary={exercise.name}
+                  slotProps={{ primary: { sx: { fontWeight: 550 } } }}
+                />
+                <Typography color="text.secondary" sx={{ fontSize: 14 }}>
+                  {exercise.category}
                 </Typography>
-              )
-          ) : (
-              <List disablePadding sx={{ display: "grid", gap: 1 }}>
-              {visibleResults.map((exercise) => (
-                  <ListItemButton
-                  key={exercise.id}
-                  onClick={() => handleExerciseSelect(exercise)}
-                    sx={{
-                      borderRadius: "6px",
-                      border: "1px solid",
-                      borderColor: "divider",
-                      bgcolor: "background.paper",
-                      alignItems: "flex-start",
-                      px: 2,
-                      py: 1.5,
-                    }}
-                >
-                    <ListItemText
-                      primary={
-                        <Typography variant="body2" fontWeight={700} noWrap>
-                      {exercise.name}
-                        </Typography>
-                      }
-                      secondary={
-                        <Typography variant="caption" color="text.secondary" noWrap>
-                      {exercise.category}
-                        </Typography>
-                      }
-                    />
-                    <Chip
-                      label={formatExerciseUnitShort(exercise.defaultUnit)}
-                      size="small"
-                      variant="outlined"
-                      sx={{ ml: 2 }}
-                    />
-                  </ListItemButton>
-              ))}
-              </List>
-          )}
-          </Stack>
-      )}
-
-        <FormStatusButton
-          type="submit"
-          variant="contained"
-          disabled={!selectedExercise}
-          startIcon={<AddRounded />}
-          loadingLabel="Adding to workout..."
-          fullWidth
-        >
-          Add to workout
-        </FormStatusButton>
-      </Stack>
+              </ListItemButton>
+            ))}
+          </List>
+        )}
+      </Box>
     </Box>
   );
 }

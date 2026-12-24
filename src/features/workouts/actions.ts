@@ -31,6 +31,11 @@ import {
   parseRequiredBodyweightKg,
 } from "./bodyweight";
 
+import {
+  failWorkoutAction,
+  runWorkoutAction,
+  type WorkoutActionResult,
+} from "./action-result";
 import { resolveSessionOutcome, type SessionOutcome } from "./completion";
 import type { LoadRecommendation } from "./load-recommendations";
 import { getOpenWorkoutSessionForUser } from "./queries";
@@ -79,46 +84,6 @@ function getBodyweightSetError(
   return null;
 }
 
-function redirectToWorkoutSession(
-  sessionId: string,
-  {
-    error,
-    focusSet,
-    scrollTo,
-    success,
-  }: {
-    error?: string;
-    focusSet?: string;
-    scrollTo?: string;
-    success?: string;
-  } = {},
-): never {
-  const searchParams = new URLSearchParams();
-
-  if (error) {
-    searchParams.set("error", error);
-  }
-
-  if (success) {
-    searchParams.set("success", success);
-  }
-
-  if (scrollTo) {
-    searchParams.set("scrollTo", scrollTo);
-  }
-
-  if (focusSet) {
-    searchParams.set("focusSet", focusSet);
-  }
-
-  const queryString = searchParams.toString();
-  redirect(
-    queryString
-      ? `/workouts/${sessionId}?${queryString}`
-      : `/workouts/${sessionId}`,
-  );
-}
-
 async function requireOpenSession(userId: string, sessionId: string) {
   const [session] = await db
     .select({
@@ -158,10 +123,7 @@ async function lockOpenSessionForMutation(
       ),
     )
     .for("update");
-  if (!session)
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout session is already closed.",
-    });
+  if (!session) failWorkoutAction("Workout session is already closed.");
 }
 
 async function getActiveEntryForSession(sessionId: string) {
@@ -294,682 +256,622 @@ export async function startWorkoutSessionAction() {
   redirect("/workouts");
 }
 
-export async function addExerciseEntryAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = addExerciseEntrySchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-    exerciseId: getStringValue(formData, "exerciseId"),
-  });
+export async function addExerciseEntryAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = addExerciseEntrySchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+      exerciseId: getStringValue(formData, "exerciseId"),
+    });
 
-  if (!parsedInput.success) {
-    const sessionId = getStringValue(formData, "sessionId");
-
-    if (sessionId) {
-      redirectToWorkoutSession(sessionId, {
-        error: getValidationMessage(parsedInput.error),
-      });
+    if (!parsedInput.success) {
+      failWorkoutAction(getValidationMessage(parsedInput.error));
     }
 
-    redirect("/");
-  }
+    const { sessionId, exerciseId } = parsedInput.data;
 
-  const { sessionId, exerciseId } = parsedInput.data;
+    const session = await requireOpenSession(user.id, sessionId);
 
-  const session = await requireOpenSession(user.id, sessionId);
+    if (!session) {
+      failWorkoutAction(
+        "Workout session no longer exists or is already completed.",
+      );
+    }
 
-  if (!session) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout session no longer exists or is already completed.",
+    const [exercise] = await db
+      .select({
+        id: exercises.id,
+        name: exercises.name,
+        category: exercises.category,
+        defaultUnit: exercises.defaultUnit,
+      })
+      .from(exercises)
+      .where(and(eq(exercises.id, exerciseId), eq(exercises.userId, user.id)))
+      .limit(1);
+
+    if (!exercise) {
+      failWorkoutAction("Choose an exercise from your library.");
+    }
+
+    const entryId = randomUUID();
+
+    await db.transaction(async (tx) => {
+      await lockOpenSessionForMutation(tx, user.id, sessionId);
+      const [lastEntry] = await tx
+        .select({
+          sortOrder: workoutExerciseEntries.sortOrder,
+        })
+        .from(workoutExerciseEntries)
+        .where(eq(workoutExerciseEntries.workoutSessionId, sessionId))
+        .orderBy(desc(workoutExerciseEntries.sortOrder))
+        .limit(1);
+
+      const nextSortOrder = (lastEntry?.sortOrder ?? 0) + 1;
+      const nextActiveSortOrder =
+        session.activeEntrySortOrder ?? lastEntry?.sortOrder ?? nextSortOrder;
+      await tx.insert(workoutExerciseEntries).values({
+        id: entryId,
+        workoutSessionId: sessionId,
+        exerciseId: exercise.id,
+        exerciseIdSnapshot: exercise.id,
+        exerciseNameSnapshot: exercise.name,
+        exerciseCategorySnapshot: formatStoredExerciseCategories(
+          exercise.category,
+        ),
+        notesSnapshot: null,
+        restTimeSnapshot: null,
+        unitSnapshot: exercise.defaultUnit,
+        sortOrder: nextSortOrder,
+        setsRepsSnapshot: null,
+      });
+
+      await tx
+        .update(workoutSessions)
+        .set({
+          activeEntrySortOrder: nextActiveSortOrder,
+          updatedAt: new Date(),
+        })
+        .where(eq(workoutSessions.id, sessionId));
     });
-  }
 
-  const [exercise] = await db
-    .select({
-      id: exercises.id,
-      name: exercises.name,
-      category: exercises.category,
-      defaultUnit: exercises.defaultUnit,
-    })
-    .from(exercises)
-    .where(and(eq(exercises.id, exerciseId), eq(exercises.userId, user.id)))
-    .limit(1);
+    revalidatePath(`/workouts/${sessionId}`);
+  });
+}
 
-  if (!exercise) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Choose an exercise from your library.",
+export async function updateWorkoutSessionBodyweightAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = workoutSessionIdSchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
     });
-  }
 
-  const entryId = randomUUID();
+    if (!parsedInput.success) {
+      failWorkoutAction(getValidationMessage(parsedInput.error));
+    }
 
-  await db.transaction(async (tx) => {
-    await lockOpenSessionForMutation(tx, user.id, sessionId);
-    const [lastEntry] = await tx
+    const { sessionId } = parsedInput.data;
+    const session = await requireOpenSession(user.id, sessionId);
+
+    if (!session) {
+      failWorkoutAction(
+        "Workout session no longer exists or is already completed.",
+      );
+    }
+
+    const bodyweightInput = parseRequiredBodyweightKg(
+      getStringValue(formData, "bodyweightKg"),
+    );
+
+    if (!bodyweightInput.success) {
+      failWorkoutAction(getValidationMessage(bodyweightInput.error));
+    }
+
+    await db.transaction(async (tx) => {
+      await lockOpenSessionForMutation(tx, user.id, sessionId);
+      await tx
+        .update(workoutSessions)
+        .set({
+          bodyweightKg: bodyweightInput.data,
+          updatedAt: new Date(),
+        })
+        .where(eq(workoutSessions.id, sessionId));
+
+      await tx
+        .update(users)
+        .set({
+          currentBodyweightKg: bodyweightInput.data,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, user.id));
+    });
+
+    revalidatePath(`/workouts/${sessionId}`);
+  });
+}
+
+export async function createSetAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = workoutEntrySchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+      entryId: getStringValue(formData, "entryId"),
+    });
+
+    if (!parsedInput.success) {
+      failWorkoutAction(getValidationMessage(parsedInput.error));
+    }
+
+    const { sessionId, entryId } = parsedInput.data;
+    const entry = await requireEntryForOpenSession(user.id, entryId);
+
+    if (!entry || entry.sessionId !== sessionId) {
+      failWorkoutAction(
+        "Workout exercise entry no longer exists or the session is closed.",
+      );
+    }
+
+    const observations = parseSetObservations(formData);
+    if (!observations.success)
+      failWorkoutAction(getValidationMessage(observations.error));
+    if (observations.data.setType === null)
+      failWorkoutAction("Choose a set type.");
+
+    const metricInput = parseWorkoutSetFields(entry.unit, {
+      reps: getStringValue(formData, "reps"),
+      weight: getStringValue(formData, "weight"),
+    });
+
+    if (!metricInput.success) {
+      failWorkoutAction(getValidationMessage(metricInput.error));
+    }
+
+    const { reps, weight } = metricInput.data;
+
+    const bodyweightError =
+      entry.unit === "bodyweight" && weight !== null
+        ? getBodyweightSetError(entry.sessionBodyweightKg, weight)
+        : null;
+
+    if (bodyweightError) {
+      failWorkoutAction(bodyweightError);
+    }
+
+    const setId = randomUUID();
+
+    await db.transaction(async (tx) => {
+      await lockOpenSessionForMutation(tx, user.id, sessionId);
+      const [lastSet] = await tx
+        .select({
+          setNumber: workoutSets.setNumber,
+        })
+        .from(workoutSets)
+        .where(eq(workoutSets.workoutExerciseEntryId, entryId))
+        .orderBy(desc(workoutSets.setNumber))
+        .limit(1);
+
+      await tx.insert(workoutSets).values({
+        id: setId,
+        workoutExerciseEntryId: entryId,
+        setNumber: (lastSet?.setNumber ?? 0) + 1,
+        reps,
+        weight,
+        ...observations.data,
+      });
+
+      await tx
+        .update(workoutSessions)
+        .set({
+          activeEntrySortOrder: entry.sortOrder,
+          updatedAt: new Date(),
+        })
+        .where(eq(workoutSessions.id, entry.sessionId));
+    });
+
+    revalidatePath(`/workouts/${entry.sessionId}`);
+  });
+}
+
+export async function advanceWorkoutExerciseAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = workoutSessionIdSchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+    });
+
+    if (!parsedInput.success) {
+      redirect("/");
+    }
+
+    const { sessionId } = parsedInput.data;
+    const session = await requireOpenSession(user.id, sessionId);
+
+    if (!session) {
+      failWorkoutAction(
+        "Workout session no longer exists or is already completed.",
+      );
+    }
+
+    const { currentEntry, entries } = await getActiveEntryForSession(sessionId);
+
+    if (entries.length === 0) {
+      failWorkoutAction("Add an exercise before moving through this workout.");
+    }
+
+    const activeSortOrder =
+      currentEntry?.sortOrder ??
+      entries.at(-1)?.sortOrder ??
+      entries[0].sortOrder;
+
+    let recommendationToSave: LoadRecommendation | null = null;
+    if (currentEntry) {
+      const [currentSet] = await db
+        .select({
+          id: workoutSets.id,
+        })
+        .from(workoutSets)
+        .where(
+          and(
+            eq(workoutSets.workoutExerciseEntryId, currentEntry.id),
+            recordedWorkSetPredicate(),
+          ),
+        )
+        .limit(1);
+
+      if (currentSet) {
+        const recommendationResult = parseLoadRecommendation(
+          getStringValue(formData, "nextLoadRecommendation"),
+        );
+
+        if (!recommendationResult.success) {
+          failWorkoutAction(getValidationMessage(recommendationResult.error));
+        }
+        recommendationToSave = recommendationResult.data;
+      }
+    }
+
+    const [nextEntry] = await db
       .select({
         sortOrder: workoutExerciseEntries.sortOrder,
       })
       .from(workoutExerciseEntries)
-      .where(eq(workoutExerciseEntries.workoutSessionId, sessionId))
-      .orderBy(desc(workoutExerciseEntries.sortOrder))
-      .limit(1);
-
-    const nextSortOrder = (lastEntry?.sortOrder ?? 0) + 1;
-    const nextActiveSortOrder =
-      session.activeEntrySortOrder ?? lastEntry?.sortOrder ?? nextSortOrder;
-    await tx.insert(workoutExerciseEntries).values({
-      id: entryId,
-      workoutSessionId: sessionId,
-      exerciseId: exercise.id,
-      exerciseIdSnapshot: exercise.id,
-      exerciseNameSnapshot: exercise.name,
-      exerciseCategorySnapshot: formatStoredExerciseCategories(
-        exercise.category,
-      ),
-      notesSnapshot: null,
-      restTimeSnapshot: null,
-      unitSnapshot: exercise.defaultUnit,
-      sortOrder: nextSortOrder,
-      setsRepsSnapshot: null,
-    });
-
-    await tx
-      .update(workoutSessions)
-      .set({
-        activeEntrySortOrder: nextActiveSortOrder,
-        updatedAt: new Date(),
-      })
-      .where(eq(workoutSessions.id, sessionId));
-  });
-
-  revalidatePath(`/workouts/${sessionId}`);
-  redirectToWorkoutSession(sessionId);
-}
-
-export async function updateWorkoutSessionBodyweightAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = workoutSessionIdSchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-  });
-
-  if (!parsedInput.success) {
-    const sessionId = getStringValue(formData, "sessionId");
-
-    if (sessionId) {
-      redirectToWorkoutSession(sessionId, {
-        error: getValidationMessage(parsedInput.error),
-      });
-    }
-
-    redirect("/");
-  }
-
-  const { sessionId } = parsedInput.data;
-  const session = await requireOpenSession(user.id, sessionId);
-
-  if (!session) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout session no longer exists or is already completed.",
-    });
-  }
-
-  const bodyweightInput = parseRequiredBodyweightKg(
-    getStringValue(formData, "bodyweightKg"),
-  );
-
-  if (!bodyweightInput.success) {
-    redirectToWorkoutSession(sessionId, {
-      error: getValidationMessage(bodyweightInput.error),
-    });
-  }
-
-  await db.transaction(async (tx) => {
-    await lockOpenSessionForMutation(tx, user.id, sessionId);
-    await tx
-      .update(workoutSessions)
-      .set({
-        bodyweightKg: bodyweightInput.data,
-        updatedAt: new Date(),
-      })
-      .where(eq(workoutSessions.id, sessionId));
-
-    await tx
-      .update(users)
-      .set({
-        currentBodyweightKg: bodyweightInput.data,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, user.id));
-  });
-
-  revalidatePath(`/workouts/${sessionId}`);
-  redirectToWorkoutSession(sessionId, {
-    success: "Bodyweight saved.",
-  });
-}
-
-export async function createSetAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = workoutEntrySchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-    entryId: getStringValue(formData, "entryId"),
-  });
-
-  if (!parsedInput.success) {
-    const sessionId = getStringValue(formData, "sessionId");
-
-    if (sessionId) {
-      redirectToWorkoutSession(sessionId, {
-        error: getValidationMessage(parsedInput.error),
-      });
-    }
-
-    redirect("/");
-  }
-
-  const { sessionId, entryId } = parsedInput.data;
-  const entry = await requireEntryForOpenSession(user.id, entryId);
-
-  if (!entry || entry.sessionId !== sessionId) {
-    redirectToWorkoutSession(sessionId, {
-      error:
-        "Workout exercise entry no longer exists or the session is closed.",
-    });
-  }
-
-  const observations = parseSetObservations(formData);
-  if (!observations.success)
-    redirectToWorkoutSession(sessionId, {
-      error: getValidationMessage(observations.error),
-    });
-  if (observations.data.setType === null)
-    redirectToWorkoutSession(sessionId, {
-      error: "Choose a set type.",
-    });
-
-  const metricInput = parseWorkoutSetFields(entry.unit, {
-    reps: getStringValue(formData, "reps"),
-    weight: getStringValue(formData, "weight"),
-  });
-
-  if (!metricInput.success) {
-    redirectToWorkoutSession(sessionId, {
-      error: getValidationMessage(metricInput.error),
-    });
-  }
-
-  const { reps, weight } = metricInput.data;
-
-  const bodyweightError =
-    entry.unit === "bodyweight" && weight !== null
-      ? getBodyweightSetError(entry.sessionBodyweightKg, weight)
-      : null;
-
-  if (bodyweightError) {
-    redirectToWorkoutSession(sessionId, {
-      error: bodyweightError,
-      scrollTo: "current-exercise",
-    });
-  }
-
-  const setId = randomUUID();
-
-  await db.transaction(async (tx) => {
-    await lockOpenSessionForMutation(tx, user.id, sessionId);
-    const [lastSet] = await tx
-      .select({
-        setNumber: workoutSets.setNumber,
-      })
-      .from(workoutSets)
-      .where(eq(workoutSets.workoutExerciseEntryId, entryId))
-      .orderBy(desc(workoutSets.setNumber))
-      .limit(1);
-
-    await tx.insert(workoutSets).values({
-      id: setId,
-      workoutExerciseEntryId: entryId,
-      setNumber: (lastSet?.setNumber ?? 0) + 1,
-      reps,
-      weight,
-      ...observations.data,
-    });
-
-    await tx
-      .update(workoutSessions)
-      .set({
-        activeEntrySortOrder: entry.sortOrder,
-        updatedAt: new Date(),
-      })
-      .where(eq(workoutSessions.id, entry.sessionId));
-  });
-
-  revalidatePath(`/workouts/${entry.sessionId}`);
-  redirectToWorkoutSession(entry.sessionId, {
-    scrollTo: "current-exercise",
-    focusSet: setId,
-  });
-}
-
-export async function advanceWorkoutExerciseAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = workoutSessionIdSchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-  });
-
-  if (!parsedInput.success) {
-    redirect("/");
-  }
-
-  const { sessionId } = parsedInput.data;
-  const session = await requireOpenSession(user.id, sessionId);
-
-  if (!session) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout session no longer exists or is already completed.",
-    });
-  }
-
-  const { currentEntry, entries } = await getActiveEntryForSession(sessionId);
-
-  if (entries.length === 0) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Add an exercise before moving through this workout.",
-    });
-  }
-
-  const activeSortOrder =
-    currentEntry?.sortOrder ??
-    entries.at(-1)?.sortOrder ??
-    entries[0].sortOrder;
-
-  let recommendationToSave: LoadRecommendation | null = null;
-  if (currentEntry) {
-    const [currentSet] = await db
-      .select({
-        id: workoutSets.id,
-      })
-      .from(workoutSets)
       .where(
         and(
-          eq(workoutSets.workoutExerciseEntryId, currentEntry.id),
-          recordedWorkSetPredicate(),
+          eq(workoutExerciseEntries.workoutSessionId, sessionId),
+          gt(workoutExerciseEntries.sortOrder, activeSortOrder),
         ),
       )
+      .orderBy(asc(workoutExerciseEntries.sortOrder))
       .limit(1);
 
-    if (currentSet) {
-      const recommendationResult = parseLoadRecommendation(
-        getStringValue(formData, "nextLoadRecommendation"),
-      );
-
-      if (!recommendationResult.success) {
-        redirectToWorkoutSession(sessionId, {
-          error: getValidationMessage(recommendationResult.error),
-          scrollTo: "current-exercise",
-        });
-      }
-      recommendationToSave = recommendationResult.data;
-    }
-  }
-
-  const [nextEntry] = await db
-    .select({
-      sortOrder: workoutExerciseEntries.sortOrder,
-    })
-    .from(workoutExerciseEntries)
-    .where(
-      and(
-        eq(workoutExerciseEntries.workoutSessionId, sessionId),
-        gt(workoutExerciseEntries.sortOrder, activeSortOrder),
-      ),
-    )
-    .orderBy(asc(workoutExerciseEntries.sortOrder))
-    .limit(1);
-
-  if (!nextEntry) {
-    redirectToWorkoutSession(sessionId);
-  }
-
-  await db.transaction(async (tx) => {
-    await lockOpenSessionForMutation(tx, user.id, sessionId);
-    if (currentEntry && recommendationToSave) {
-      await tx
-        .update(workoutExerciseEntries)
-        .set({ nextLoadRecommendation: recommendationToSave })
-        .where(eq(workoutExerciseEntries.id, currentEntry.id));
-    }
-    await tx
-      .update(workoutSessions)
-      .set({
-        activeEntrySortOrder: nextEntry.sortOrder,
-        updatedAt: new Date(),
-      })
-      .where(eq(workoutSessions.id, sessionId));
-  });
-  revalidatePath(`/workouts/${sessionId}`);
-  redirectToWorkoutSession(sessionId, {
-    scrollTo: "current-exercise",
-  });
-}
-
-export async function reorderWorkoutEntriesAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = reorderWorkoutEntriesSchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-    entryIds: getStringListValue(formData, "entryId"),
-  });
-
-  if (!parsedInput.success) {
-    const sessionId = getStringValue(formData, "sessionId");
-
-    if (sessionId) {
-      redirectToWorkoutSession(sessionId, {
-        error: getValidationMessage(parsedInput.error),
-      });
+    if (!nextEntry) {
+      return;
     }
 
-    redirect("/");
-  }
-
-  const { sessionId, entryIds } = parsedInput.data;
-  const session = await requireOpenSession(user.id, sessionId);
-
-  if (!session) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout session no longer exists or is already completed.",
-    });
-  }
-
-  const entries = await db
-    .select({
-      id: workoutExerciseEntries.id,
-      sortOrder: workoutExerciseEntries.sortOrder,
-    })
-    .from(workoutExerciseEntries)
-    .where(eq(workoutExerciseEntries.workoutSessionId, sessionId))
-    .orderBy(asc(workoutExerciseEntries.sortOrder));
-
-  if (entries.length === 0) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Add an exercise before reordering this workout.",
-    });
-  }
-
-  const activeAndPlannedEntries = getActiveAndPlannedWorkoutEntries(
-    entries,
-    session.activeEntrySortOrder,
-  );
-
-  if (activeAndPlannedEntries.length === 0) {
-    redirectToWorkoutSession(sessionId);
-  }
-
-  if (activeAndPlannedEntries.length !== entryIds.length) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Refresh the page and try reordering again.",
-    });
-  }
-
-  const activeAndPlannedEntryIdSet = new Set(
-    activeAndPlannedEntries.map((entry) => entry.id),
-  );
-
-  if (entryIds.some((entryId) => !activeAndPlannedEntryIdSet.has(entryId))) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Refresh the page and try reordering again.",
-    });
-  }
-
-  const firstActiveAndPlannedSortOrder = activeAndPlannedEntries[0]?.sortOrder;
-
-  if (firstActiveAndPlannedSortOrder === undefined) {
-    redirectToWorkoutSession(sessionId);
-  }
-
-  await db.transaction(async (tx) => {
-    await lockOpenSessionForMutation(tx, user.id, sessionId);
-    for (const entry of activeAndPlannedEntries) {
-      await tx
-        .update(workoutExerciseEntries)
-        .set({ sortOrder: -entry.sortOrder })
-        .where(eq(workoutExerciseEntries.id, entry.id));
-    }
-
-    for (const [index, entryId] of entryIds.entries()) {
-      await tx
-        .update(workoutExerciseEntries)
-        .set({ sortOrder: firstActiveAndPlannedSortOrder + index })
-        .where(eq(workoutExerciseEntries.id, entryId));
-    }
-
-    await tx
-      .update(workoutSessions)
-      .set({
-        activeEntrySortOrder: firstActiveAndPlannedSortOrder,
-        updatedAt: new Date(),
-      })
-      .where(eq(workoutSessions.id, sessionId));
-  });
-
-  revalidatePath(`/workouts/${sessionId}`);
-  redirectToWorkoutSession(sessionId);
-}
-
-export async function updateSetAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = workoutSetMutationSchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-    setId: getStringValue(formData, "setId"),
-  });
-
-  if (!parsedInput.success) {
-    const sessionId = getStringValue(formData, "sessionId");
-
-    if (sessionId) {
-      redirectToWorkoutSession(sessionId, {
-        error: getValidationMessage(parsedInput.error),
-      });
-    }
-
-    redirect("/");
-  }
-
-  const { sessionId, setId } = parsedInput.data;
-  const setRecord = await requireSetForOpenSession(user.id, setId);
-
-  if (!setRecord || setRecord.sessionId !== sessionId) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout set no longer exists or the session is closed.",
-    });
-  }
-
-  const observations = parseSetObservations(formData);
-  if (!observations.success)
-    redirectToWorkoutSession(sessionId, {
-      error: getValidationMessage(observations.error),
-    });
-
-  const metricInput = parseWorkoutSetFields(setRecord.unit, {
-    reps: getStringValue(formData, "reps"),
-    weight: getStringValue(formData, "weight"),
-  });
-
-  if (!metricInput.success) {
-    redirectToWorkoutSession(sessionId, {
-      error: getValidationMessage(metricInput.error),
-    });
-  }
-
-  const { reps, weight } = metricInput.data;
-
-  const bodyweightError =
-    setRecord.unit === "bodyweight" && weight !== null
-      ? getBodyweightSetError(setRecord.sessionBodyweightKg, weight)
-      : null;
-
-  if (bodyweightError) {
-    redirectToWorkoutSession(sessionId, {
-      error: bodyweightError,
-      scrollTo: "current-exercise",
-    });
-  }
-
-  await db.transaction(async (tx) => {
-    await lockOpenSessionForMutation(tx, user.id, sessionId);
-    await tx
-      .update(workoutSets)
-      .set({
-        reps,
-        weight,
-        ...observations.data,
-      })
-      .where(eq(workoutSets.id, setId));
-
-    await tx
-      .update(workoutSessions)
-      .set({ updatedAt: new Date() })
-      .where(eq(workoutSessions.id, setRecord.sessionId));
-  });
-  revalidatePath(`/workouts/${setRecord.sessionId}`);
-  redirectToWorkoutSession(setRecord.sessionId);
-}
-
-export async function completeWorkoutSessionAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = workoutSessionIdSchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-  });
-  if (!parsedInput.success) redirect("/");
-  const { sessionId } = parsedInput.data;
-  const requested = getStringValue(formData, "outcome") || "completed";
-  if (!["completed", "partial", "aborted", "skipped"].includes(requested))
-    redirectToWorkoutSession(sessionId, {
-      error: "Choose a valid workout outcome.",
-    });
-  const session = await requireOpenSession(user.id, sessionId);
-  if (!session)
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout session is already closed.",
-    });
-  const { currentEntry } = await getActiveEntryForSession(sessionId);
-  const recommendation = getStringValue(formData, "nextLoadRecommendation");
-  if (recommendation && !parseLoadRecommendation(recommendation).success)
-    redirectToWorkoutSession(sessionId, {
-      error: "Choose a valid next-time recommendation.",
-    });
-
-  const outcome = await db.transaction(async (tx) => {
-    const [lockedSession] = await tx
-      .select()
-      .from(workoutSessions)
-      .where(
-        and(
-          eq(workoutSessions.id, sessionId),
-          eq(workoutSessions.userId, user.id),
-          openSessionPredicate(),
-        ),
-      )
-      .for("update");
-    if (!lockedSession) return { error: "Workout session is already closed." };
-    const entries = await tx
-      .select()
-      .from(workoutExerciseEntries)
-      .where(eq(workoutExerciseEntries.workoutSessionId, sessionId));
-    const setRows = await tx
-      .select({ set: workoutSets })
-      .from(workoutSets)
-      .innerJoin(
-        workoutExerciseEntries,
-        eq(workoutSets.workoutExerciseEntryId, workoutExerciseEntries.id),
-      )
-      .where(eq(workoutExerciseEntries.workoutSessionId, sessionId));
-    const completionEntries = entries.map((entry) => ({
-      id: entry.id,
-      sets: setRows
-        .filter((row) => row.set.workoutExerciseEntryId === entry.id)
-        .map((row) => row.set),
-    }));
-    let status: SessionOutcome;
-    try {
-      status = resolveSessionOutcome(
-        requested as SessionOutcome,
-        completionEntries,
-      );
-    } catch (error) {
-      return {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to finish this workout.",
-      };
-    }
-    const now = new Date();
-    for (const entry of completionEntries) {
-      if (!entry.sets.some((set) => set.reps !== null && set.weight !== null)) {
+    await db.transaction(async (tx) => {
+      await lockOpenSessionForMutation(tx, user.id, sessionId);
+      if (currentEntry && recommendationToSave) {
         await tx
           .update(workoutExerciseEntries)
-          .set({ status: "skipped" })
+          .set({ nextLoadRecommendation: recommendationToSave })
+          .where(eq(workoutExerciseEntries.id, currentEntry.id));
+      }
+      await tx
+        .update(workoutSessions)
+        .set({
+          activeEntrySortOrder: nextEntry.sortOrder,
+          updatedAt: new Date(),
+        })
+        .where(eq(workoutSessions.id, sessionId));
+    });
+    revalidatePath(`/workouts/${sessionId}`);
+  });
+}
+
+export async function reorderWorkoutEntriesAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = reorderWorkoutEntriesSchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+      entryIds: getStringListValue(formData, "entryId"),
+    });
+
+    if (!parsedInput.success) {
+      failWorkoutAction(getValidationMessage(parsedInput.error));
+    }
+
+    const { sessionId, entryIds } = parsedInput.data;
+    const session = await requireOpenSession(user.id, sessionId);
+
+    if (!session) {
+      failWorkoutAction(
+        "Workout session no longer exists or is already completed.",
+      );
+    }
+
+    const entries = await db
+      .select({
+        id: workoutExerciseEntries.id,
+        sortOrder: workoutExerciseEntries.sortOrder,
+      })
+      .from(workoutExerciseEntries)
+      .where(eq(workoutExerciseEntries.workoutSessionId, sessionId))
+      .orderBy(asc(workoutExerciseEntries.sortOrder));
+
+    if (entries.length === 0) {
+      failWorkoutAction("Add an exercise before reordering this workout.");
+    }
+
+    const activeAndPlannedEntries = getActiveAndPlannedWorkoutEntries(
+      entries,
+      session.activeEntrySortOrder,
+    );
+
+    if (activeAndPlannedEntries.length === 0) {
+      return;
+    }
+
+    if (activeAndPlannedEntries.length !== entryIds.length) {
+      failWorkoutAction("Refresh the page and try reordering again.");
+    }
+
+    const activeAndPlannedEntryIdSet = new Set(
+      activeAndPlannedEntries.map((entry) => entry.id),
+    );
+
+    if (entryIds.some((entryId) => !activeAndPlannedEntryIdSet.has(entryId))) {
+      failWorkoutAction("Refresh the page and try reordering again.");
+    }
+
+    const firstActiveAndPlannedSortOrder =
+      activeAndPlannedEntries[0]?.sortOrder;
+
+    if (firstActiveAndPlannedSortOrder === undefined) {
+      return;
+    }
+
+    await db.transaction(async (tx) => {
+      await lockOpenSessionForMutation(tx, user.id, sessionId);
+      for (const entry of activeAndPlannedEntries) {
+        await tx
+          .update(workoutExerciseEntries)
+          .set({ sortOrder: -entry.sortOrder })
           .where(eq(workoutExerciseEntries.id, entry.id));
       }
-    }
-    if (currentEntry && recommendation) {
+
+      for (const [index, entryId] of entryIds.entries()) {
+        await tx
+          .update(workoutExerciseEntries)
+          .set({ sortOrder: firstActiveAndPlannedSortOrder + index })
+          .where(eq(workoutExerciseEntries.id, entryId));
+      }
+
       await tx
-        .update(workoutExerciseEntries)
+        .update(workoutSessions)
         .set({
-          nextLoadRecommendation: parseLoadRecommendation(recommendation).data,
+          activeEntrySortOrder: firstActiveAndPlannedSortOrder,
+          updatedAt: new Date(),
         })
-        .where(eq(workoutExerciseEntries.id, currentEntry.id));
+        .where(eq(workoutSessions.id, sessionId));
+    });
+
+    revalidatePath(`/workouts/${sessionId}`);
+  });
+}
+
+export async function updateSetAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = workoutSetMutationSchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+      setId: getStringValue(formData, "setId"),
+    });
+
+    if (!parsedInput.success) {
+      failWorkoutAction(getValidationMessage(parsedInput.error));
     }
-    await tx
-      .update(workoutSessions)
-      .set({
-        activeEntrySortOrder: null,
-        status,
-        endedAt: now,
-        completedAt: status === "completed" ? now : null,
-        updatedAt: now,
-      })
-      .where(eq(workoutSessions.id, sessionId));
-    if (session.planId && session.planWorkoutId) {
+
+    const { sessionId, setId } = parsedInput.data;
+    const setRecord = await requireSetForOpenSession(user.id, setId);
+
+    if (!setRecord || setRecord.sessionId !== sessionId) {
+      failWorkoutAction(
+        "Workout set no longer exists or the session is closed.",
+      );
+    }
+
+    const observations = parseSetObservations(formData);
+    if (!observations.success)
+      failWorkoutAction(getValidationMessage(observations.error));
+
+    const metricInput = parseWorkoutSetFields(setRecord.unit, {
+      reps: getStringValue(formData, "reps"),
+      weight: getStringValue(formData, "weight"),
+    });
+
+    if (!metricInput.success) {
+      failWorkoutAction(getValidationMessage(metricInput.error));
+    }
+
+    const { reps, weight } = metricInput.data;
+
+    const bodyweightError =
+      setRecord.unit === "bodyweight" && weight !== null
+        ? getBodyweightSetError(setRecord.sessionBodyweightKg, weight)
+        : null;
+
+    if (bodyweightError) {
+      failWorkoutAction(bodyweightError);
+    }
+
+    await db.transaction(async (tx) => {
+      await lockOpenSessionForMutation(tx, user.id, sessionId);
       await tx
-        .update(planWorkouts)
+        .update(workoutSets)
         .set({
-          state: status,
-          completedAt: status === "completed" ? now : null,
-          skippedAt: status === "skipped" ? now : null,
-          linkedWorkoutSessionId: sessionId,
-          updatedAt: now,
+          reps,
+          weight,
+          ...observations.data,
         })
+        .where(eq(workoutSets.id, setId));
+
+      await tx
+        .update(workoutSessions)
+        .set({ updatedAt: new Date() })
+        .where(eq(workoutSessions.id, setRecord.sessionId));
+    });
+    revalidatePath(`/workouts/${setRecord.sessionId}`);
+  });
+}
+
+export async function completeWorkoutSessionAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = workoutSessionIdSchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+    });
+    if (!parsedInput.success) redirect("/");
+    const { sessionId } = parsedInput.data;
+    const requested = getStringValue(formData, "outcome") || "completed";
+    if (!["completed", "partial", "aborted", "skipped"].includes(requested))
+      failWorkoutAction("Choose a valid workout outcome.");
+    const session = await requireOpenSession(user.id, sessionId);
+    if (!session) failWorkoutAction("Workout session is already closed.");
+    const { currentEntry } = await getActiveEntryForSession(sessionId);
+    const recommendation = getStringValue(formData, "nextLoadRecommendation");
+    if (recommendation && !parseLoadRecommendation(recommendation).success)
+      failWorkoutAction("Choose a valid next-time recommendation.");
+
+    const outcome = await db.transaction(async (tx) => {
+      const [lockedSession] = await tx
+        .select()
+        .from(workoutSessions)
         .where(
           and(
-            eq(planWorkouts.id, session.planWorkoutId),
-            eq(planWorkouts.planId, session.planId),
+            eq(workoutSessions.id, sessionId),
+            eq(workoutSessions.userId, user.id),
+            openSessionPredicate(),
           ),
+        )
+        .for("update");
+      if (!lockedSession)
+        return { error: "Workout session is already closed." };
+      const entries = await tx
+        .select()
+        .from(workoutExerciseEntries)
+        .where(eq(workoutExerciseEntries.workoutSessionId, sessionId));
+      const setRows = await tx
+        .select({ set: workoutSets })
+        .from(workoutSets)
+        .innerJoin(
+          workoutExerciseEntries,
+          eq(workoutSets.workoutExerciseEntryId, workoutExerciseEntries.id),
+        )
+        .where(eq(workoutExerciseEntries.workoutSessionId, sessionId));
+      const completionEntries = entries.map((entry) => ({
+        id: entry.id,
+        sets: setRows
+          .filter((row) => row.set.workoutExerciseEntryId === entry.id)
+          .map((row) => row.set),
+      }));
+      let status: SessionOutcome;
+      try {
+        status = resolveSessionOutcome(
+          requested as SessionOutcome,
+          completionEntries,
         );
-    }
-    return { status };
-  });
-  if (outcome.error)
-    redirectToWorkoutSession(sessionId, { error: outcome.error });
-  if (session.planId)
-    await syncPlanCompletionState(db, {
-      planId: session.planId,
-      timeZone: user.timeZone,
+      } catch (error) {
+        return {
+          error:
+            error instanceof Error
+              ? error.message
+              : "Unable to finish this workout.",
+        };
+      }
+      const now = new Date();
+      for (const entry of completionEntries) {
+        if (
+          !entry.sets.some((set) => set.reps !== null && set.weight !== null)
+        ) {
+          await tx
+            .update(workoutExerciseEntries)
+            .set({ status: "skipped" })
+            .where(eq(workoutExerciseEntries.id, entry.id));
+        }
+      }
+      if (currentEntry && recommendation) {
+        await tx
+          .update(workoutExerciseEntries)
+          .set({
+            nextLoadRecommendation:
+              parseLoadRecommendation(recommendation).data,
+          })
+          .where(eq(workoutExerciseEntries.id, currentEntry.id));
+      }
+      await tx
+        .update(workoutSessions)
+        .set({
+          activeEntrySortOrder: null,
+          status,
+          endedAt: now,
+          completedAt: status === "completed" ? now : null,
+          updatedAt: now,
+        })
+        .where(eq(workoutSessions.id, sessionId));
+      if (session.planId && session.planWorkoutId) {
+        await tx
+          .update(planWorkouts)
+          .set({
+            state: status,
+            completedAt: status === "completed" ? now : null,
+            skippedAt: status === "skipped" ? now : null,
+            linkedWorkoutSessionId: sessionId,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(planWorkouts.id, session.planWorkoutId),
+              eq(planWorkouts.planId, session.planId),
+            ),
+          );
+      }
+      return { status };
     });
-  logInfo("workout.session.ended", {
-    userId: user.id,
-    sessionId,
-    status: outcome.status,
+    if (outcome.error) failWorkoutAction(outcome.error);
+    if (session.planId)
+      await syncPlanCompletionState(db, {
+        planId: session.planId,
+        timeZone: user.timeZone,
+      });
+    logInfo("workout.session.ended", {
+      userId: user.id,
+      sessionId,
+      status: outcome.status,
+    });
+    for (const path of [
+      "/",
+      "/history",
+      "/plans",
+      "/statistics",
+      `/workouts/${sessionId}`,
+    ])
+      revalidatePath(path);
+    if (session.planId) revalidatePath(`/plans/${session.planId}`);
+    redirect("/history");
   });
-  for (const path of [
-    "/",
-    "/history",
-    "/plans",
-    "/statistics",
-    `/workouts/${sessionId}`,
-  ])
-    revalidatePath(path);
-  if (session.planId) revalidatePath(`/plans/${session.planId}`);
-  redirect("/history");
 }
 
 export async function deleteCompletedWorkoutSessionAction(formData: FormData) {
@@ -1073,161 +975,148 @@ export async function deleteCompletedWorkoutSessionAction(formData: FormData) {
   revalidatePath("/statistics");
 }
 
-export async function removeSetAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = workoutSetMutationSchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-    setId: getStringValue(formData, "setId"),
-  });
-
-  if (!parsedInput.success) {
-    const sessionId = getStringValue(formData, "sessionId");
-
-    if (sessionId) {
-      redirectToWorkoutSession(sessionId, {
-        error: getValidationMessage(parsedInput.error),
-      });
-    }
-
-    redirect("/");
-  }
-
-  const { sessionId, setId } = parsedInput.data;
-  const setRecord = await requireSetForOpenSession(user.id, setId);
-
-  if (!setRecord || setRecord.sessionId !== sessionId) {
-    redirectToWorkoutSession(sessionId, {
-      error: "Workout set no longer exists or the session is closed.",
+export async function removeSetAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = workoutSetMutationSchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+      setId: getStringValue(formData, "setId"),
     });
-  }
 
-  await db.transaction(async (tx) => {
-    await lockOpenSessionForMutation(tx, user.id, sessionId);
-    const entrySets = await tx
-      .select({
-        id: workoutSets.id,
-        setNumber: workoutSets.setNumber,
-      })
-      .from(workoutSets)
-      .where(eq(workoutSets.workoutExerciseEntryId, setRecord.entryId))
-      .orderBy(workoutSets.setNumber);
-
-    if (entrySets.length <= 1) {
-      redirectToWorkoutSession(setRecord.sessionId, {
-        error: "An exercise entry must keep at least one set.",
-      });
+    if (!parsedInput.success) {
+      failWorkoutAction(getValidationMessage(parsedInput.error));
     }
 
-    await tx.delete(workoutSets).where(eq(workoutSets.id, setId));
+    const { sessionId, setId } = parsedInput.data;
+    const setRecord = await requireSetForOpenSession(user.id, setId);
 
-    const remainingSets = entrySets.filter((set) => set.id !== setId);
+    if (!setRecord || setRecord.sessionId !== sessionId) {
+      failWorkoutAction(
+        "Workout set no longer exists or the session is closed.",
+      );
+    }
 
-    for (const [index, set] of remainingSets.entries()) {
-      const nextSetNumber = index + 1;
+    await db.transaction(async (tx) => {
+      await lockOpenSessionForMutation(tx, user.id, sessionId);
+      const entrySets = await tx
+        .select({
+          id: workoutSets.id,
+          setNumber: workoutSets.setNumber,
+        })
+        .from(workoutSets)
+        .where(eq(workoutSets.workoutExerciseEntryId, setRecord.entryId))
+        .orderBy(workoutSets.setNumber);
 
-      if (set.setNumber === nextSetNumber) {
-        continue;
+      if (entrySets.length <= 1) {
+        failWorkoutAction("An exercise entry must keep at least one set.");
       }
 
-      await tx
-        .update(workoutSets)
-        .set({
-          setNumber: nextSetNumber,
-        })
-        .where(eq(workoutSets.id, set.id));
-    }
-  });
+      await tx.delete(workoutSets).where(eq(workoutSets.id, setId));
 
-  await db
-    .update(workoutSessions)
-    .set({ updatedAt: new Date() })
-    .where(eq(workoutSessions.id, setRecord.sessionId));
-  revalidatePath(`/workouts/${setRecord.sessionId}`);
-  redirectToWorkoutSession(setRecord.sessionId);
+      const remainingSets = entrySets.filter((set) => set.id !== setId);
+
+      for (const [index, set] of remainingSets.entries()) {
+        const nextSetNumber = index + 1;
+
+        if (set.setNumber === nextSetNumber) {
+          continue;
+        }
+
+        await tx
+          .update(workoutSets)
+          .set({
+            setNumber: nextSetNumber,
+          })
+          .where(eq(workoutSets.id, set.id));
+      }
+    });
+
+    await db
+      .update(workoutSessions)
+      .set({ updatedAt: new Date() })
+      .where(eq(workoutSessions.id, setRecord.sessionId));
+    revalidatePath(`/workouts/${setRecord.sessionId}`);
+  });
 }
 
-export async function removeExerciseEntryAction(formData: FormData) {
-  const user = await requireUser();
-  const parsedInput = workoutEntrySchema.safeParse({
-    sessionId: getStringValue(formData, "sessionId"),
-    entryId: getStringValue(formData, "entryId"),
-  });
+export async function removeExerciseEntryAction(
+  formData: FormData,
+): Promise<WorkoutActionResult> {
+  return runWorkoutAction(async () => {
+    const user = await requireUser();
+    const parsedInput = workoutEntrySchema.safeParse({
+      sessionId: getStringValue(formData, "sessionId"),
+      entryId: getStringValue(formData, "entryId"),
+    });
 
-  if (!parsedInput.success) {
-    const sessionId = getStringValue(formData, "sessionId");
-
-    if (sessionId) {
-      redirectToWorkoutSession(sessionId, {
-        error: getValidationMessage(parsedInput.error),
-      });
+    if (!parsedInput.success) {
+      failWorkoutAction(getValidationMessage(parsedInput.error));
     }
 
-    redirect("/");
-  }
+    const { sessionId, entryId } = parsedInput.data;
+    const entry = await requireEntryForOpenSession(user.id, entryId);
 
-  const { sessionId, entryId } = parsedInput.data;
-  const entry = await requireEntryForOpenSession(user.id, entryId);
-
-  if (!entry || entry.sessionId !== sessionId) {
-    redirectToWorkoutSession(sessionId, {
-      error:
+    if (!entry || entry.sessionId !== sessionId) {
+      failWorkoutAction(
         "Workout exercise entry no longer exists or the session is closed.",
-    });
-  }
+      );
+    }
 
-  await db.transaction(async (tx) => {
-    await lockOpenSessionForMutation(tx, user.id, sessionId);
-    const sessionEntries = await tx
-      .select({
-        id: workoutExerciseEntries.id,
-        sortOrder: workoutExerciseEntries.sortOrder,
-      })
-      .from(workoutExerciseEntries)
-      .where(eq(workoutExerciseEntries.workoutSessionId, entry.sessionId))
-      .orderBy(workoutExerciseEntries.sortOrder);
+    await db.transaction(async (tx) => {
+      await lockOpenSessionForMutation(tx, user.id, sessionId);
+      const sessionEntries = await tx
+        .select({
+          id: workoutExerciseEntries.id,
+          sortOrder: workoutExerciseEntries.sortOrder,
+        })
+        .from(workoutExerciseEntries)
+        .where(eq(workoutExerciseEntries.workoutSessionId, entry.sessionId))
+        .orderBy(workoutExerciseEntries.sortOrder);
 
-    await tx
-      .delete(workoutExerciseEntries)
-      .where(eq(workoutExerciseEntries.id, entryId));
+      await tx
+        .delete(workoutExerciseEntries)
+        .where(eq(workoutExerciseEntries.id, entryId));
 
-    const remainingEntries = sessionEntries.filter(
-      (sessionEntry) => sessionEntry.id !== entryId,
-    );
-    const currentActiveSortOrder =
-      entry.activeEntrySortOrder ?? sessionEntries.at(-1)?.sortOrder ?? null;
-    const nextActiveSortOrder =
-      remainingEntries.length === 0 || currentActiveSortOrder === null
-        ? null
-        : currentActiveSortOrder === entry.sortOrder
-          ? Math.min(entry.sortOrder, remainingEntries.length)
-          : currentActiveSortOrder > entry.sortOrder
-            ? Math.max(1, currentActiveSortOrder - 1)
-            : currentActiveSortOrder;
+      const remainingEntries = sessionEntries.filter(
+        (sessionEntry) => sessionEntry.id !== entryId,
+      );
+      const currentActiveSortOrder =
+        entry.activeEntrySortOrder ?? sessionEntries.at(-1)?.sortOrder ?? null;
+      const nextActiveSortOrder =
+        remainingEntries.length === 0 || currentActiveSortOrder === null
+          ? null
+          : currentActiveSortOrder === entry.sortOrder
+            ? Math.min(entry.sortOrder, remainingEntries.length)
+            : currentActiveSortOrder > entry.sortOrder
+              ? Math.max(1, currentActiveSortOrder - 1)
+              : currentActiveSortOrder;
 
-    for (const [index, sessionEntry] of remainingEntries.entries()) {
-      const nextSortOrder = index + 1;
+      for (const [index, sessionEntry] of remainingEntries.entries()) {
+        const nextSortOrder = index + 1;
 
-      if (sessionEntry.sortOrder === nextSortOrder) {
-        continue;
+        if (sessionEntry.sortOrder === nextSortOrder) {
+          continue;
+        }
+
+        await tx
+          .update(workoutExerciseEntries)
+          .set({
+            sortOrder: nextSortOrder,
+          })
+          .where(eq(workoutExerciseEntries.id, sessionEntry.id));
       }
 
       await tx
-        .update(workoutExerciseEntries)
+        .update(workoutSessions)
         .set({
-          sortOrder: nextSortOrder,
+          activeEntrySortOrder: nextActiveSortOrder,
+          updatedAt: new Date(),
         })
-        .where(eq(workoutExerciseEntries.id, sessionEntry.id));
-    }
+        .where(eq(workoutSessions.id, entry.sessionId));
+    });
 
-    await tx
-      .update(workoutSessions)
-      .set({
-        activeEntrySortOrder: nextActiveSortOrder,
-        updatedAt: new Date(),
-      })
-      .where(eq(workoutSessions.id, entry.sessionId));
+    revalidatePath(`/workouts/${entry.sessionId}`);
   });
-
-  revalidatePath(`/workouts/${entry.sessionId}`);
-  redirectToWorkoutSession(entry.sessionId);
 }

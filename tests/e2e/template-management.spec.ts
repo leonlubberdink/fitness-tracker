@@ -55,7 +55,7 @@ test.describe("template management", () => {
       .click();
     await expect(page).toHaveURL(/\/workouts\/(?!templates\/)[^/?#]+/);
     await expect(
-      page.getByRole("heading", { name: "Current workout." }),
+      page.getByRole("button", { name: "Workout options" }),
     ).toBeVisible();
     await expect(
       page.getByText(pushExercise, { exact: true }).first(),
@@ -100,18 +100,18 @@ test.describe("template management", () => {
     await expect(page).toHaveURL(/\/workouts\/(?!templates\/)[^/?#]+$/);
     const workoutUrl = page.url();
 
-    await expect(page.getByText("Workout notes")).toBeVisible();
-    await expect(page.getByText(initialNotes)).toBeVisible();
-    await expect(page.getByText("Prescription")).toBeVisible();
     await expect(
-      page.getByText(prescription.setsReps, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(prescription.restTime, { exact: true }),
+      page.getByText(
+        `${prescription.setsReps} · rest ${prescription.restTime}`,
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       page.getByText(prescription.notes, { exact: true }),
     ).toBeVisible();
+
+    await page.getByRole("button", { name: "Workout options" }).click();
+    await expect(page.getByText(initialNotes)).toBeVisible();
 
     await page.goto(templateUrl);
     const description = page.getByRole("textbox", {
@@ -130,7 +130,7 @@ test.describe("template management", () => {
 
     await page.goto(workoutUrl);
     await expect(page).toHaveURL(workoutUrl);
-    await expect(page.getByText("Workout notes")).toBeVisible();
+    await page.getByRole("button", { name: "Workout options" }).click();
     await expect(page.getByText(updatedNotes, { exact: true })).toBeVisible();
     await expect(page.getByText(initialNotes)).toHaveCount(0);
   });
