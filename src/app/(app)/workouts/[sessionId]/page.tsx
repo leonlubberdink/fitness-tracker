@@ -20,22 +20,12 @@ type WorkoutPageProps = {
   params: Promise<{
     sessionId: string;
   }>;
-  searchParams?: Promise<{
-    error?: string;
-    success?: string;
-  }>;
 };
 
-export default async function WorkoutPage({
-  params,
-  searchParams,
-}: WorkoutPageProps) {
+export default async function WorkoutPage({ params }: WorkoutPageProps) {
   const user = await requireUser();
   const { sessionId } = await params;
-  const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const session = await requireWorkoutSessionForLogging(user.id, sessionId);
-  const errorMessage = resolvedSearchParams?.error?.trim();
-  const successMessage = resolvedSearchParams?.success?.trim();
   const activeEntry =
     session.entries.find(
       (entry) => entry.sortOrder === session.activeEntrySortOrder,
@@ -81,13 +71,6 @@ export default async function WorkoutPage({
         })),
       }))}
       exerciseOptions={session.exerciseOptions}
-      initialNotice={
-        errorMessage
-          ? { severity: "error", text: errorMessage }
-          : successMessage
-            ? { severity: "success", text: successMessage }
-            : null
-      }
       actions={{
         createSet: createSetAction,
         updateSet: updateSetAction,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 import AddRounded from "@mui/icons-material/AddRounded";
 import ArrowBackIosNewRounded from "@mui/icons-material/ArrowBackIosNewRounded";
@@ -11,19 +11,19 @@ import MonitorWeightOutlined from "@mui/icons-material/MonitorWeightOutlined";
 import MoreHorizRounded from "@mui/icons-material/MoreHorizRounded";
 import PlaylistAddRounded from "@mui/icons-material/PlaylistAddRounded";
 import StopCircleOutlined from "@mui/icons-material/StopCircleOutlined";
-import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import GlobalStyles from "@mui/material/GlobalStyles";
 import IconButton from "@mui/material/IconButton";
-import Snackbar from "@mui/material/Snackbar";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { ThemeProvider } from "@mui/material/styles";
 
 import { BodyweightForm } from "@/components/app/BodyweightForm";
 import NextLink from "@/components/app/NextLink";
+import { MenuRow } from "@/components/app/MenuRow";
+import { NoticeBar, useNotices } from "@/components/app/notices";
 import { Sheet } from "@/components/app/Sheet";
 import nightTheme, { night } from "@/nightTheme";
 
@@ -38,10 +38,9 @@ import {
 } from "./exercise-view";
 import { PlannedExerciseOrderList } from "./planned-exercise-order-list";
 import {
-  useWorkoutAction,
-  type Notice,
-  type WorkoutAction,
-} from "./use-workout-action";
+  useServerAction,
+  type ServerAction,
+} from "@/components/app/use-server-action";
 
 type SheetName =
   "menu" | "bodyweight" | "exercises" | "add" | "remove" | "save" | "end";
@@ -56,13 +55,12 @@ type WorkoutScreenProps = {
   entries: WorkoutScreenEntry[];
   activeEntryId: string | null;
   exerciseOptions: ExerciseOption[];
-  initialNotice: Notice | null;
   actions: ExerciseActions & {
-    addExercise: WorkoutAction;
-    removeExercise: WorkoutAction;
-    reorder: WorkoutAction;
-    updateBodyweight: WorkoutAction;
-    saveAsWorkout: WorkoutAction;
+    addExercise: ServerAction;
+    removeExercise: ServerAction;
+    reorder: ServerAction;
+    updateBodyweight: ServerAction;
+    saveAsWorkout: ServerAction;
   };
 };
 
@@ -106,57 +104,6 @@ function useVisibleArea() {
   }, []);
 
   return area;
-}
-
-function MenuRow({
-  icon,
-  label,
-  detail,
-  onClick,
-  disabled = false,
-}: {
-  icon?: ReactNode;
-  label: string;
-  detail?: string;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <ButtonBase
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      sx={{
-        display: "flex",
-        justifyContent: "flex-start",
-        gap: 3.5,
-        width: "100%",
-        minHeight: 56,
-        px: 1,
-        py: 2,
-        borderBottom: `1px solid ${night.line}`,
-        color: night.text,
-        fontSize: 17,
-        fontWeight: 550,
-        textAlign: "left",
-        "&.Mui-focusVisible": { outline: `2px solid ${night.accent}` },
-        "&.Mui-disabled": { opacity: 0.5 },
-      }}
-    >
-      {icon}
-      <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
-        {label}
-      </Box>
-      {detail ? (
-        <Box
-          component="span"
-          sx={{ color: night.muted, fontSize: 15, fontWeight: 400 }}
-        >
-          {detail}
-        </Box>
-      ) : null}
-    </ButtonBase>
-  );
 }
 
 function SaveWorkoutForm({
@@ -204,21 +151,15 @@ export function WorkoutScreen({
   entries,
   activeEntryId,
   exerciseOptions,
-  initialNotice,
   actions,
 }: WorkoutScreenProps) {
   const visibleArea = useVisibleArea();
-  const [notice, setNotice] = useState<Notice | null>(initialNotice);
-  const [isNoticeOpen, setIsNoticeOpen] = useState(initialNotice !== null);
+  const { notify, bar: noticeBar } = useNotices();
   const [sheet, setSheet] = useState<SheetName | null>(null);
   const [viewedEntryId, setViewedEntryId] = useState<string | null>(null);
   const [isFinishing, setIsFinishing] = useState(false);
 
-  const notify = useCallback((nextNotice: Notice) => {
-    setNotice(nextNotice);
-    setIsNoticeOpen(true);
-  }, []);
-  const { isPending, run } = useWorkoutAction(notify);
+  const { isPending, run } = useServerAction(notify);
 
   const activeIndex = entries.findIndex((entry) => entry.id === activeEntryId);
   const activeEntry = entries[activeIndex] ?? null;
@@ -631,36 +572,7 @@ export function WorkoutScreen({
         />
       </Sheet>
 
-      <Snackbar
-        open={isNoticeOpen}
-        autoHideDuration={notice?.severity === "error" ? 8000 : 3000}
-        onClose={(_event, reason) => {
-          if (reason !== "clickaway") {
-            setIsNoticeOpen(false);
-          }
-        }}
-        anchorOrigin={{ vertical: "top", horizontal: "center" }}
-        sx={{
-          top: "max(6px, env(safe-area-inset-top)) !important",
-        }}
-      >
-        <Alert
-          severity={notice?.severity ?? "success"}
-          icon={false}
-          onClose={() => setIsNoticeOpen(false)}
-          sx={{
-            width: "100%",
-            alignItems: "center",
-            borderRadius: "14px",
-            border: `1px solid ${notice?.severity === "error" ? "#ffb4b4" : night.line}`,
-            bgcolor: night.sheet,
-            color: night.text,
-            fontSize: 15,
-          }}
-        >
-          {notice?.text}
-        </Alert>
-      </Snackbar>
+      <NoticeBar {...noticeBar} />
     </ThemeProvider>
   );
 }

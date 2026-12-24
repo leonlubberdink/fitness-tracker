@@ -23,11 +23,11 @@ import { night } from "@/nightTheme";
 
 import { ChoiceButton, RepsLeft, SetSteppers } from "./controls";
 import { SetDetailFields, SetEditor, type SetDetails } from "./set-sheet";
+import type { Notice } from "@/components/app/notices";
 import {
-  useWorkoutAction,
-  type Notice,
-  type WorkoutAction,
-} from "./use-workout-action";
+  useServerAction,
+  type ServerAction,
+} from "@/components/app/use-server-action";
 
 export type WorkoutScreenSet = {
   id: string;
@@ -53,11 +53,11 @@ export type WorkoutScreenEntry = {
 };
 
 export type ExerciseActions = {
-  createSet: WorkoutAction;
-  updateSet: WorkoutAction;
-  removeSet: WorkoutAction;
-  advance: WorkoutAction;
-  complete: WorkoutAction;
+  createSet: ServerAction;
+  updateSet: ServerAction;
+  removeSet: ServerAction;
+  advance: ServerAction;
+  complete: ServerAction;
 };
 
 type ExerciseViewProps = {
@@ -123,7 +123,7 @@ export function ExerciseView({
     entry.sets,
     (current, set: WorkoutScreenSet) => [...current, set],
   );
-  const { isPending, run } = useWorkoutAction(notify);
+  const { isPending, run } = useServerAction(notify);
   const lastSet = entry.sets.findLast(isWorkingSet) ?? entry.previousSets[0];
   const [weight, setWeight] = useState(
     String(lastSet?.weight ?? (entry.unit === "time" ? 30 : 0)),

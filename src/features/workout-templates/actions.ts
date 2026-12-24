@@ -23,10 +23,10 @@ import {
 } from "@/db/schema";
 import { requireUser } from "@/features/auth/session";
 import {
-  failWorkoutAction,
-  runWorkoutAction,
-  type WorkoutActionResult,
-} from "@/features/workouts/action-result";
+  failAction,
+  runAction,
+  type ActionResult,
+} from "@/lib/action-result";
 import { formatStoredExerciseCategories } from "@/features/exercises/categories";
 import {
   hasIncompleteExercisePrescriptions,
@@ -970,8 +970,8 @@ async function getSessionExerciseSourcesForTemplate({
 
 export async function saveActiveWorkoutAsTemplateAction(
   formData: FormData,
-): Promise<WorkoutActionResult> {
-  return runWorkoutAction(async () => {
+): Promise<ActionResult> {
+  return runAction(async () => {
     const user = await requireUser();
     const parsedInput = saveWorkoutAsTemplateSchema.safeParse({
       sessionId: getStringValue(formData, "sessionId"),
@@ -979,7 +979,7 @@ export async function saveActiveWorkoutAsTemplateAction(
     });
 
     if (!parsedInput.success) {
-      failWorkoutAction(getValidationMessage(parsedInput.error));
+      failAction(getValidationMessage(parsedInput.error));
     }
 
     const { sessionId, name } = parsedInput.data;
@@ -990,7 +990,7 @@ export async function saveActiveWorkoutAsTemplateAction(
     });
 
     if (!exerciseSources) {
-      failWorkoutAction(
+      failAction(
         "Workout session no longer exists or is already completed.",
       );
     }
@@ -1003,7 +1003,7 @@ export async function saveActiveWorkoutAsTemplateAction(
     });
 
     if (result.error) {
-      failWorkoutAction(result.error);
+      failAction(result.error);
     }
 
     revalidatePath("/workouts");

@@ -13,9 +13,11 @@ function getTodayDateKey() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function getTodayWeekday() {
-  const day = new Date(`${getTodayDateKey()}T00:00:00.000Z`).getUTCDay();
-  return String(day === 0 ? 7 : day);
+function getTodayName() {
+  return new Date().toLocaleDateString("en-GB", {
+    weekday: "long",
+    timeZone: "UTC",
+  });
 }
 
 test("creates, starts, and launches a scheduled plan workout", async ({
@@ -36,48 +38,44 @@ test("creates, starts, and launches a scheduled plan workout", async ({
   await addExerciseToTemplate(page, exerciseName);
 
   await page.goto("/plans");
-  await expect(
-    page.getByRole("heading", { name: "Plans", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New plan" })).toBeVisible();
 
-  await page.getByLabel("Plan name").fill(planName);
+  await page.getByLabel("Name").fill(planName);
   await page.getByLabel("Goal").fill("Verify the first Playwright plan flow.");
   await page.getByLabel("Weeks").fill("6");
-  await page.getByRole("button", { name: "Create draft" }).click();
+  await page.getByRole("button", { name: "Create plan" }).click();
 
   await expect(page).toHaveURL(/\/plans\/.+/);
-  await expect(
-    page.getByText("Plan created. Add workouts week by week."),
-  ).toBeVisible();
   await expect(page.getByRole("heading", { name: planName })).toBeVisible();
 
-  await page.locator('input[name="weekday"]').evaluate((element, value) => {
-    const input = element as HTMLInputElement;
-    input.value = value as string;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  }, getTodayWeekday());
-  await page.getByRole("button", { name: "Add planned workout" }).click();
-  await expect(page.getByText(templateName)).toBeVisible();
+  const firstWeek = page.getByRole("list", { name: "Week 1" });
+  const dialog = page.getByRole("dialog");
 
-  await page.locator('input[name="startDate"]').fill(getTodayDateKey());
-  await page.getByRole("button", { name: "Start plan" }).click();
-  await expect(page.getByText("Plan started.")).toBeVisible();
-  await expect(page.getByText(/· Today$/)).toBeVisible();
+  await firstWeek
+    .getByRole("button", { name: `Add a workout, ${getTodayName()}` })
+    .click();
+  await dialog.getByRole("button", { name: templateName }).click();
   await expect(
-    page.getByRole("button", { name: "Start today's workout" }),
+    firstWeek.getByRole("button", { name: `Change ${templateName}` }),
   ).toBeVisible();
 
-  await page
-    .getByRole("button", { name: /Start (today's|scheduled) workout/i })
-    .click();
-  const startWorkoutDialog = page.getByRole("dialog", {
-    name: "Start today's workout",
-  });
-  await expect(startWorkoutDialog).toBeVisible();
-  await startWorkoutDialog
-    .getByRole("button", { name: "Start workout" })
-    .click();
+  // The same week can be repeated into the next, empty one.
+  await page.getByRole("button", { name: "Week 2", exact: true }).click();
+  await page.getByRole("button", { name: "Plan options" }).click();
+  await dialog.getByRole("button", { name: "Copy week 1 to week 2" }).click();
+  await expect(
+    page
+      .getByRole("list", { name: "Week 2" })
+      .getByRole("button", { name: `Change ${templateName}` }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Week 1", exact: true }).click();
+
+  await page.getByRole("button", { name: "Start plan" }).click();
+  await dialog.getByLabel("First day").fill(getTodayDateKey());
+  await dialog.getByRole("button", { name: "Start plan" }).click();
+  await expect(page.getByText("Plan started.")).toBeVisible();
+
+  await firstWeek.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page).toHaveURL(/\/workouts\/.+/);
   await expect(
     page.getByRole("button", { name: "Workout options" }),
