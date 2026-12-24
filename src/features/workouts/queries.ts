@@ -22,6 +22,7 @@ type WorkoutEntryRow = typeof workoutExerciseEntries.$inferSelect;
 type WorkoutSetRow = typeof workoutSets.$inferSelect;
 
 type PreviousExerciseSet = {
+  entryId: string;
   performedOn: string;
   reps: number;
   setNumber: number;
@@ -34,16 +35,17 @@ type PreviousExerciseSet = {
 function groupEntriesWithSets(
   entries: WorkoutEntryRow[],
   sets: WorkoutSetRow[],
-  previousSetsByExerciseId: Map<string, PreviousExerciseSet>,
+  previousSetsByExerciseId: Map<string, PreviousExerciseSet[]>,
 ) {
   return entries.map((entry) => ({
     ...entry,
     exerciseCategorySnapshot: formatStoredExerciseCategories(
       entry.exerciseCategorySnapshot,
     ),
-    previousSet: entry.exerciseId
-      ? (previousSetsByExerciseId.get(entry.exerciseId) ?? null)
-      : null,
+    // Every recorded set from the last time this exercise was done, in order.
+    previousSets: entry.exerciseId
+      ? (previousSetsByExerciseId.get(entry.exerciseId) ?? [])
+      : [],
     sets: sets.filter((set) => set.workoutExerciseEntryId === entry.id),
   }));
 }
@@ -87,6 +89,7 @@ export async function getWorkoutSessionForLogging(
       status: workoutSessions.status,
       activeEntrySortOrder: workoutSessions.activeEntrySortOrder,
       workoutTemplateDescription: workoutTemplates.description,
+      workoutTemplateName: workoutTemplates.name,
     })
     .from(workoutSessions)
     .leftJoin(
@@ -134,11 +137,12 @@ export async function getWorkoutSessionForLogging(
         .filter((exerciseId): exerciseId is string => exerciseId !== null),
     ),
   ];
-  const previousSetsByExerciseId = new Map<string, PreviousExerciseSet>();
+  const previousSetsByExerciseId = new Map<string, PreviousExerciseSet[]>();
 
   if (exerciseIds.length > 0) {
     const previousSetRows = await db
       .select({
+        entryId: workoutExerciseEntries.id,
         exerciseId: workoutExerciseEntries.exerciseId,
         performedOn: workoutSessions.performedOn,
         sessionBodyweightKg: workoutSessions.bodyweightKg,
@@ -176,17 +180,30 @@ export async function getWorkoutSessionForLogging(
       if (
         previousSet.exerciseId === null ||
         previousSet.reps === null ||
-        previousSet.weight === null ||
-        previousSetsByExerciseId.has(previousSet.exerciseId)
+        previousSet.weight === null
       ) {
         continue;
       }
 
-      previousSetsByExerciseId.set(previousSet.exerciseId, {
-        ...previousSet,
-        reps: previousSet.reps,
-        weight: previousSet.weight,
-      });
+      const collectedSets =
+        previousSetsByExerciseId.get(previousSet.exerciseId) ?? [];
+
+      // Rows arrive newest first, so the first entry seen is the latest one.
+      if (
+        collectedSets.length > 0 &&
+        collectedSets[0].entryId !== previousSet.entryId
+      ) {
+        continue;
+      }
+
+      previousSetsByExerciseId.set(previousSet.exerciseId, [
+        {
+          ...previousSet,
+          reps: previousSet.reps,
+          weight: previousSet.weight,
+        },
+        ...collectedSets,
+      ]);
     }
   }
 

@@ -1,35 +1,31 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 
 import DragIndicatorRounded from "@mui/icons-material/DragIndicatorRounded";
-import Chip from "@mui/material/Chip";
+import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
 import {
   DragDropContext,
   Draggable,
   Droppable,
   type DropResult,
 } from "@hello-pangea/dnd";
-import {
-  formatExerciseUnitShort,
-  type ExerciseUnit,
-} from "@/lib/exercise-units";
+
+import { night } from "@/nightTheme";
 
 type PlannedExerciseItem = {
   id: string;
-  exerciseCategorySnapshot: string;
-  exerciseNameSnapshot: string;
-  unitSnapshot: ExerciseUnit;
+  name: string;
 };
 
 type PlannedExerciseOrderListProps = {
-  sessionId: string;
+  /** The current exercise followed by the upcoming ones. */
   entries: PlannedExerciseItem[];
-  reorderWorkoutEntriesAction: (formData: FormData) => Promise<void>;
+  isSaving: boolean;
+  onSelect: (entryId: string) => void;
+  onReorder: (entryIds: string[], onError: () => void) => void;
 };
 
 function reorderItems<T>(items: T[], startIndex: number, endIndex: number) {
@@ -42,23 +38,16 @@ function reorderItems<T>(items: T[], startIndex: number, endIndex: number) {
 }
 
 export function PlannedExerciseOrderList({
-  sessionId,
   entries,
-  reorderWorkoutEntriesAction,
+  isSaving,
+  onSelect,
+  onReorder,
 }: PlannedExerciseOrderListProps) {
   const [orderedEntries, setOrderedEntries] = useState(entries);
-  const [isSaving, startSavingTransition] = useTransition();
   const canReorder = orderedEntries.length > 1 && !isSaving;
 
-  function handleDragEnd(result: DropResult) {
-    const { destination, source } = result;
-
-    if (
-      !destination ||
-      destination.index === source.index ||
-      source.index < 0 ||
-      destination.index < 0
-    ) {
+  function handleDragEnd({ destination, source }: DropResult) {
+    if (!destination || destination.index === source.index) {
       return;
     }
 
@@ -69,24 +58,17 @@ export function PlannedExerciseOrderList({
     );
 
     setOrderedEntries(nextEntries);
-    startSavingTransition(async () => {
-      const formData = new FormData();
-      formData.set("sessionId", sessionId);
-
-      for (const entry of nextEntries) {
-        formData.append("entryId", entry.id);
-      }
-
-      await reorderWorkoutEntriesAction(formData);
-    });
+    onReorder(
+      nextEntries.map((entry) => entry.id),
+      () => setOrderedEntries(orderedEntries),
+    );
   }
 
   return (
     <DragDropContext onDragEnd={handleDragEnd}>
       <Droppable droppableId="planned-exercise-order">
         {(droppableProvided) => (
-          <Stack
-            spacing={1}
+          <div
             ref={droppableProvided.innerRef}
             {...droppableProvided.droppableProps}
           >
@@ -96,81 +78,69 @@ export function PlannedExerciseOrderList({
                 draggableId={entry.id}
                 index={index}
                 isDragDisabled={!canReorder}
+                // The handle is a button, which is blocked from dragging by default.
+                disableInteractiveElementBlocking
               >
                 {(draggableProvided, draggableSnapshot) => (
-                  <Paper
+                  <Box
                     ref={draggableProvided.innerRef}
                     {...draggableProvided.draggableProps}
-                    elevation={0}
-                    sx={{
-                      borderRadius: "8px",
-                      px: 2,
-                      py: 1.5,
-                      border: "1px solid",
-                      borderColor: draggableSnapshot.isDragging
-                        ? "rgba(139,194,172,0.22)"
-                        : "transparent",
-                      bgcolor: draggableSnapshot.isDragging
-                        ? "rgba(139,194,172,0.08)"
-                        : "rgba(255,255,255,0.02)",
-                    }}
                     style={draggableProvided.draggableProps.style}
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      minHeight: 56,
+                      borderBottom: `1px solid ${night.line}`,
+                      bgcolor: draggableSnapshot.isDragging
+                        ? night.control
+                        : night.sheet,
+                    }}
                   >
-                    <Stack
-                      direction="row"
-                      justifyContent="space-between"
-                      alignItems="center"
-                      spacing={1}
+                    <ButtonBase
+                      type="button"
+                      onClick={() => onSelect(entry.id)}
+                      sx={{
+                        flex: 1,
+                        minWidth: 0,
+                        minHeight: 56,
+                        gap: 3,
+                        px: 1,
+                        justifyContent: "flex-start",
+                        fontSize: 17,
+                        fontWeight: 550,
+                        textAlign: "left",
+                      }}
                     >
-                      <Stack
-                        direction="row"
-                        spacing={1}
-                        alignItems="center"
-                        minWidth={0}
-                        flex={1}
-                      >
-                        <IconButton
-                          {...draggableProvided.dragHandleProps}
-                          aria-label={`Reorder ${entry.exerciseNameSnapshot}`}
-                          size="small"
-                          disabled={!canReorder}
-                          sx={{
-                            color: "text.secondary",
-                            cursor: canReorder ? "grab" : "default",
-                            touchAction: "none",
-                          }}
+                      <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
+                        {entry.name}
+                      </Box>
+                      {index === 0 ? (
+                        <Box
+                          component="span"
+                          sx={{ color: night.accent, fontSize: 15 }}
                         >
-                          <DragIndicatorRounded fontSize="small" />
-                        </IconButton>
-
-                        <Stack spacing={0.25} minWidth={0}>
-                          <Typography variant="body1" fontWeight={700} noWrap>
-                            {entry.exerciseNameSnapshot}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            noWrap
-                          >
-                            {entry.exerciseCategorySnapshot} ·{" "}
-                            {formatExerciseUnitShort(entry.unitSnapshot)}
-                          </Typography>
-                        </Stack>
-                      </Stack>
-
-                      <Chip
-                        label={index === 0 ? "Current" : `Next ${index}`}
-                        size="small"
-                        color={index === 0 ? "primary" : "default"}
-                        variant="outlined"
-                      />
-                    </Stack>
-                  </Paper>
+                          Current
+                        </Box>
+                      ) : null}
+                    </ButtonBase>
+                    <IconButton
+                      {...draggableProvided.dragHandleProps}
+                      aria-label={`Reorder ${entry.name}`}
+                      disabled={!canReorder}
+                      sx={{
+                        color: "text.secondary",
+                        cursor: canReorder ? "grab" : "default",
+                        touchAction: "none",
+                      }}
+                    >
+                      <DragIndicatorRounded fontSize="small" />
+                    </IconButton>
+                  </Box>
                 )}
               </Draggable>
             ))}
             {droppableProvided.placeholder}
-          </Stack>
+          </div>
         )}
       </Droppable>
     </DragDropContext>

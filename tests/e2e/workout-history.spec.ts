@@ -46,50 +46,43 @@ test.describe("workout and history flow", () => {
       .getByRole("button", { name: "Start workout" })
       .click();
 
-    const firstSetForm = page.locator("form").filter({
-      has: page.getByRole("button", { name: "Log first set" }),
-    });
+    const sets = page.getByRole("list", { name: "Sets" });
+    const nextTime = page.getByRole("group", { name: "Next time" });
 
-    await expect(firstSetForm).toBeVisible();
-    await firstSetForm.getByLabel("Reps").fill("5");
-    await firstSetForm.getByLabel("Weight (kg)").fill("100");
-    await firstSetForm.getByRole("button", { name: "Log first set" }).click();
-    await expect(page.getByText("Set 1")).toBeVisible();
-
-    await page.getByRole("button", { name: "Log next set" }).click();
-    await expect(page.getByText("Set 2")).toBeVisible();
-
-    const nextTimeRecommendation = page.getByRole("group", {
-      name: "Next-time recommendation",
-    });
-
-    await nextTimeRecommendation.getByRole("button", { name: "Keep" }).click();
     await expect(
-      page.getByRole("button", { name: "Next exercise" }),
+      page.getByRole("heading", { name: firstExercise }),
+    ).toBeVisible();
+    await page.getByRole("textbox", { name: "Reps" }).fill("5");
+    await page.getByRole("textbox", { name: "Weight, kg" }).fill("100");
+    await page.getByRole("button", { name: "Log set 1" }).click();
+    await expect(
+      sets.getByRole("button", { name: /^Edit set 1/ }),
     ).toBeEnabled();
-    await page.getByRole("button", { name: "Next exercise" }).click();
+
+    // Logging keeps the entered values and never moves the page.
+    await expect(page.getByRole("textbox", { name: "Reps" })).toHaveValue("5");
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    await page.getByRole("button", { name: "Log set 2" }).click();
     await expect(
-      page.getByRole("button", { name: "Next exercise" }),
-    ).toHaveCount(0);
+      sets.getByRole("button", { name: /^Edit set 2/ }),
+    ).toBeEnabled();
+
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await nextTime.getByRole("button", { name: "Same" }).click();
     await expect(
-      page.getByText(secondExercise, { exact: true }).first(),
+      page.getByRole("heading", { name: secondExercise }),
     ).toBeVisible();
 
-    const nextExerciseFirstSetForm = page.locator("form").filter({
-      has: page.getByRole("button", { name: "Log first set" }),
-    });
-
-    await expect(nextExerciseFirstSetForm).toBeVisible();
-    await nextExerciseFirstSetForm.getByLabel("Reps").fill("1");
-    await nextExerciseFirstSetForm.getByLabel("Time (sec)").fill("90");
-    await nextExerciseFirstSetForm
-      .getByRole("button", { name: "Log first set" })
-      .click();
-
-    await nextTimeRecommendation.getByRole("button", { name: "Keep" }).click();
+    await page.getByRole("textbox", { name: "Reps" }).fill("1");
+    await page.getByRole("textbox", { name: "Seconds" }).fill("90");
+    await page.getByRole("button", { name: "Log set 1" }).click();
     await expect(
-      page.getByRole("button", { name: "Finish workout" }),
+      sets.getByRole("button", { name: /^Edit set 1/ }),
     ).toBeEnabled();
+
+    await page.getByRole("button", { name: "Finish", exact: true }).click();
+    await nextTime.getByRole("button", { name: "Same" }).click();
     await page.getByRole("button", { name: "Finish workout" }).click();
     await expect(page).toHaveURL("/history");
     await expect(

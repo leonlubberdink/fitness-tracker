@@ -15,6 +15,7 @@ export function AppBottomNavigation() {
 
   return (
     <Box
+      className="app-chrome"
       sx={{
         position: "fixed",
         insetInline: 0,
