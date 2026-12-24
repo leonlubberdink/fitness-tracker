@@ -60,7 +60,7 @@ describe("exercise validation", () => {
       const issues = createResult.error.flatten().fieldErrors;
       expect(issues.name).toContain("Name is required.");
       expect(issues.category).toContain("Add at least one category.");
-      expect(issues.defaultUnit).toContain("Choose a valid default unit.");
+      expect(issues.defaultUnit).toContain("Choose how to measure this exercise.");
     }
 
     if (!updateResult.success) {

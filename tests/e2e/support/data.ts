@@ -46,42 +46,43 @@ export async function createExercise(
   },
 ) {
   await page.goto("/exercises");
-  await expect(
-    page.getByRole("heading", { name: "Exercises", exact: true }),
-  ).toBeVisible();
-  await page.getByLabel("Name").fill(name);
-  await page.getByLabel("Categories").fill(categories);
+  await page.getByRole("button", { name: "New exercise" }).click();
+  const dialog = page.getByRole("dialog", { name: "New exercise" });
+  await dialog.getByLabel("Name").fill(name);
+  await dialog.getByLabel("Categories").fill(categories);
 
   if (defaultUnit) {
-    const selectField = page.getByRole("combobox", { name: "Default unit" });
-    const stepCount = defaultUnit === "bodyweight" ? 1 : defaultUnit === "time" ? 2 : 0;
-
-    await selectField.click();
-
-    for (let index = 0; index < stepCount; index += 1) {
-      await page.keyboard.press("ArrowDown");
-    }
-
-    await page.keyboard.press("Enter");
+    await dialog.getByRole("combobox", { name: "Measured in" }).click();
+    await page
+      .getByRole("option", {
+        name: { kg: /^Weight/, bodyweight: "Bodyweight", time: /^Time/ }[
+          defaultUnit
+        ],
+      })
+      .click();
   }
 
-  await page.getByRole("button", { name: "Create exercise" }).click();
+  await dialog.getByRole("button", { name: "Create exercise" }).click();
   await expect(page.getByText(`Created ${name}.`)).toBeVisible();
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Exercises" }).getByText(name),
+  ).toBeVisible();
 }
 
 export async function createTemplate(page: Page, templateName: string) {
   await page.goto("/workouts");
-  await expect(
-    page.getByRole("heading", { name: "Workouts", exact: true }),
-  ).toBeVisible();
-  await page.getByLabel("Template name").fill(templateName);
-  await page.getByRole("button", { name: "Create template" }).click();
+  await page.getByRole("button", { name: "New workout" }).click();
+  const dialog = page.getByRole("dialog", { name: "New workout" });
+  await dialog.getByLabel("Name").fill(templateName);
+  await dialog.getByRole("button", { name: "Create workout" }).click();
   await expect(page).toHaveURL(/\/workouts\/templates\/.+/);
-  await expect(
-    page.getByText("Template created. Add exercises before starting it."),
-  ).toBeVisible();
   await expect(page.getByRole("heading", { name: templateName })).toBeVisible();
+}
+
+/** Starts the workout that is open in the editor. */
+export async function startOpenTemplate(page: Page) {
+  await page.getByRole("button", { name: /^Start / }).click();
+  await expect(page).toHaveURL(/\/workouts\/(?!templates\/)[^/?#]+$/);
 }
 
 export async function addExerciseToTemplate(
@@ -97,27 +98,22 @@ export async function addExerciseToTemplate(
   const restTime = prescription?.restTime ?? "2-3 min";
   const notes = prescription?.notes ?? "Primary strength exercise";
 
-  await page.getByRole("searchbox", { name: "Exercise" }).fill(exerciseName);
-  const exerciseButton = page.getByRole("button", {
-    name: new RegExp(`^${escapeRegExp(exerciseName)}`),
-  });
+  await page.getByRole("button", { name: "Add exercise" }).click();
+  const picker = page.getByRole("dialog", { name: "Add exercise" });
+  await picker
+    .getByRole("searchbox", { name: "Search exercises" })
+    .fill(exerciseName);
+  await picker
+    .getByRole("button", { name: new RegExp(`^${escapeRegExp(exerciseName)}`) })
+    .click();
 
-  await expect(exerciseButton).toBeVisible();
-  await exerciseButton.click();
-  const addExerciseForm = page.locator("form").filter({
-    has: page.getByRole("button", { name: "Add to template" }),
-  });
-
-  await expect(addExerciseForm).toBeVisible();
-
-  await addExerciseForm.getByLabel("Sets x reps").fill(setsReps);
-  await addExerciseForm.getByLabel("Rest time").fill(restTime);
-  await addExerciseForm.getByLabel("Notes").fill(notes);
-  await addExerciseForm.getByRole("button", { name: "Add to template" }).click();
+  const dialog = page.getByRole("dialog", { name: exerciseName });
+  await dialog.getByLabel("Sets × reps").fill(setsReps);
+  await dialog.getByLabel("Rest").fill(restTime);
+  await dialog.getByLabel("Note").fill(notes);
+  await dialog.getByRole("button", { name: "Add to workout" }).click();
   await expect(
-    page.getByRole("button", { name: `Remove ${exerciseName}` }),
+    page.getByRole("button", { name: `Edit ${exerciseName}` }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Start workout" }),
-  ).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Start / })).toBeEnabled();
 }

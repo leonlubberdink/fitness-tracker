@@ -11,7 +11,6 @@ import {
   formatStoredExerciseCategories,
 } from "@/features/exercises/categories";
 import {
-  getExerciseCategoriesForUser,
   getExercisesForUser,
 } from "@/features/exercises/queries";
 import { getPreviousSetsByExerciseId } from "@/features/workouts/queries";
@@ -171,7 +170,7 @@ export async function getWorkoutTemplateForEditing(
     return null;
   }
 
-  const [templateExercises, exerciseOptions, availableCategories] = await Promise.all([
+  const [templateExercises, exerciseOptions] = await Promise.all([
     db
       .select({
       id: workoutTemplateExercises.id,
@@ -193,12 +192,10 @@ export async function getWorkoutTemplateForEditing(
       .where(eq(workoutTemplateExercises.workoutTemplateId, template.id))
       .orderBy(asc(workoutTemplateExercises.sortOrder)),
     getExercisesForUser(userId),
-    getExerciseCategoriesForUser(userId),
   ]);
 
   return {
     ...template,
-    availableCategories,
     exerciseOptions,
     isReadyToStart:
       templateExercises.length > 0 &&

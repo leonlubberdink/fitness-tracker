@@ -23,11 +23,9 @@ export function AppPageTabs() {
       sx={{
         display: "flex",
         gap: 1,
-        maxWidth: 560,
-        mt: 3,
         p: 1,
-        borderRadius: "14px",
-        bgcolor: night.panel,
+        border: `1px solid ${night.line}`,
+        borderRadius: "15px",
       }}
     >
       {tabs.map((tab) => {

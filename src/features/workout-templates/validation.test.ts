@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   addTemplateExerciseSchema,
-  moveTemplateExerciseSchema,
   reorderTemplateExercisesSchema,
   saveWorkoutAsTemplateSchema,
   updateTemplateExercisePrescriptionSchema,
@@ -68,12 +67,7 @@ describe("workout template validation", () => {
     expect(saveResult.data.name).toBe("Upper split");
   });
 
-  it("rejects invalid directions, duplicate ids, and missing names", () => {
-    const moveResult = moveTemplateExerciseSchema.safeParse({
-      templateId,
-      templateExerciseId,
-      direction: "left",
-    });
+  it("rejects duplicate ids, and missing names", () => {
     const reorderResult = reorderTemplateExercisesSchema.safeParse({
       templateId,
       templateExerciseIds: [templateExerciseId, templateExerciseId],
@@ -92,16 +86,9 @@ describe("workout template validation", () => {
         setsReps: "",
       });
 
-    expect(moveResult.success).toBe(false);
     expect(reorderResult.success).toBe(false);
     expect(updateDetailsResult.success).toBe(false);
     expect(updatePrescriptionResult.success).toBe(false);
-
-    if (!moveResult.success) {
-      expect(moveResult.error.flatten().fieldErrors.direction).toContain(
-        "Choose a valid move direction.",
-      );
-    }
 
     if (!reorderResult.success) {
       expect(reorderResult.error.flatten().fieldErrors.templateExerciseIds).toContain(
@@ -111,14 +98,14 @@ describe("workout template validation", () => {
 
     if (!updateDetailsResult.success) {
       const issues = updateDetailsResult.error.flatten().fieldErrors;
-      expect(issues.templateId).toContain("Invalid workout template.");
-      expect(issues.name).toContain("Template name is required.");
+      expect(issues.templateId).toContain("Invalid workout.");
+      expect(issues.name).toContain("Name is required.");
     }
 
     if (!updatePrescriptionResult.success) {
       const issues = updatePrescriptionResult.error.flatten().fieldErrors;
-      expect(issues.setsReps).toContain("Sets x reps is required.");
-      expect(issues.restTime).toContain("Rest time is required.");
+      expect(issues.setsReps).toContain("Sets and reps are required.");
+      expect(issues.restTime).toContain("Rest is required.");
     }
   });
 });

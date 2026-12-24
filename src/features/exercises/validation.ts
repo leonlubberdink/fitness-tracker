@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { EXERCISE_UNITS } from "./state";
+import { EXERCISE_UNITS } from "@/lib/exercise-units";
+
 import { hasExerciseCategories } from "./categories";
 
 const uuidField = (message: string) => z.string().trim().uuid(message);
@@ -12,7 +13,7 @@ export const createExerciseSchema = z.object({
     .trim()
     .refine(hasExerciseCategories, "Add at least one category."),
   defaultUnit: z.enum(EXERCISE_UNITS, {
-    error: "Choose a valid default unit.",
+    error: "Choose how to measure this exercise.",
   }),
 });
 

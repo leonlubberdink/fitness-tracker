@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { getE2ECredentials, loginAsE2EUser } from "./support/auth";
 import {
@@ -6,8 +6,19 @@ import {
   createExercise,
   createTemplate,
   resetE2EUserData,
+  startOpenTemplate,
   uniqueName,
 } from "./support/data";
+
+async function saveNote(page: Page, note: string) {
+  await page.getByRole("button", { name: "Edit or delete workout" }).click();
+  await page.getByRole("button", { name: "Edit name and note" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit workout" });
+  await dialog.getByLabel("Note").fill(note);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(note, { exact: true })).toBeVisible();
+}
 
 test.describe("template management", () => {
   test.beforeEach(async ({ page }) => {
@@ -38,22 +49,17 @@ test.describe("template management", () => {
     await addExerciseToTemplate(page, pushExercise);
     await addExerciseToTemplate(page, pullExercise);
 
-    await page.getByLabel("Template name").fill(renamedTemplateName);
-    await page.getByRole("button", { name: "Save details" }).click();
-    await expect(page.getByText("Template details saved.")).toBeVisible();
+    await page.getByRole("button", { name: "Edit or delete workout" }).click();
+    await page.getByRole("button", { name: "Edit name and note" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit workout" });
+    await dialog.getByLabel("Name").fill(renamedTemplateName);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: renamedTemplateName }),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Start workout" }).click();
-    const startWorkoutDialog = page.getByRole("dialog", {
-      name: "Start workout",
-    });
-    await expect(startWorkoutDialog).toBeVisible();
-    await startWorkoutDialog
-      .getByRole("button", { name: "Start workout" })
-      .click();
-    await expect(page).toHaveURL(/\/workouts\/(?!templates\/)[^/?#]+/);
+    await startOpenTemplate(page);
     await expect(
       page.getByRole("button", { name: "Workout options" }),
     ).toBeVisible();
@@ -83,21 +89,10 @@ test.describe("template management", () => {
     await createTemplate(page, templateName);
     const templateUrl = page.url();
 
-    await page.getByLabel("Workout description").fill(initialNotes);
-    await page.getByRole("button", { name: "Save details" }).click();
-    await expect(page.getByText("Template details saved.")).toBeVisible();
+    await saveNote(page, initialNotes);
 
     await addExerciseToTemplate(page, pushExercise, prescription);
-    await page.getByRole("button", { name: "Start workout" }).click();
-    const startWorkoutDialog = page.getByRole("dialog", {
-      name: "Start workout",
-    });
-    await expect(startWorkoutDialog).toBeVisible();
-    await startWorkoutDialog
-      .getByRole("button", { name: "Start workout" })
-      .click();
-
-    await expect(page).toHaveURL(/\/workouts\/(?!templates\/)[^/?#]+$/);
+    await startOpenTemplate(page);
     const workoutUrl = page.url();
 
     await expect(
@@ -114,19 +109,7 @@ test.describe("template management", () => {
     await expect(page.getByText(initialNotes)).toBeVisible();
 
     await page.goto(templateUrl);
-    const description = page.getByRole("textbox", {
-      name: "Workout description",
-    });
-    await description.fill(updatedNotes);
-    await expect(description).toHaveValue(updatedNotes);
-    const saveResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname === new URL(templateUrl).pathname,
-    );
-    await page.getByRole("button", { name: "Save details" }).click();
-    await (await saveResponse).finished();
-    await expect(page.getByText("Template details saved.")).toBeVisible();
+    await saveNote(page, updatedNotes);
 
     await page.goto(workoutUrl);
     await expect(page).toHaveURL(workoutUrl);

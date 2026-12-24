@@ -9,6 +9,7 @@ import {
   createExercise,
   createTemplate,
   resetE2EUserData,
+  startOpenTemplate,
   uniqueName,
 } from "./support/data";
 import type { WorkoutExport } from "../../src/features/workouts/export-schema";
@@ -48,13 +49,7 @@ test.describe("complete strength history export", () => {
     const templateUrl = page.url();
     for (const outcome of ["Abort workout", "Skip workout"]) {
       await page.goto(templateUrl);
-      await page
-        .getByRole("button", { name: "Start workout", exact: true })
-        .click();
-      await page
-        .getByRole("dialog", { name: "Start workout" })
-        .getByRole("button", { name: "Start workout" })
-        .click();
+      await startOpenTemplate(page);
       await page.getByRole("button", { name: "Workout options" }).click();
       await page.getByRole("button", { name: /^End early/ }).click();
       await page
@@ -155,13 +150,7 @@ test.describe("complete strength history export", () => {
     await addExerciseToTemplate(page, first);
     await addExerciseToTemplate(page, second);
     const templateUrl = page.url();
-    await page
-      .getByRole("button", { name: "Start workout", exact: true })
-      .click();
-    await page
-      .getByRole("dialog", { name: "Start workout" })
-      .getByRole("button", { name: "Start workout" })
-      .click();
+    await startOpenTemplate(page);
     const sets = page.getByRole("list", { name: "Sets" });
     await page.getByRole("textbox", { name: "Reps", exact: true }).fill("6");
     await page.getByRole("textbox", { name: "Weight, kg" }).fill("20");
@@ -209,13 +198,7 @@ test.describe("complete strength history export", () => {
     });
     // A terminal partial session must no longer block starting another workout.
     await page.goto(templateUrl);
-    await page
-      .getByRole("button", { name: "Start workout", exact: true })
-      .click();
-    await page
-      .getByRole("dialog", { name: "Start workout" })
-      .getByRole("button", { name: "Start workout" })
-      .click();
+    await startOpenTemplate(page);
     await expect(page).toHaveURL(/\/workouts\/[^/]+$/);
   });
 });
