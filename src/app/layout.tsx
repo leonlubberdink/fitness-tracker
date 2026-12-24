@@ -6,7 +6,8 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import "./globals.css";
 
-import theme from "@/theme";
+import { night } from "@/night";
+import nightTheme from "@/nightTheme";
 
 export const metadata: Metadata = {
   title: {
@@ -20,6 +21,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: night.background,
 };
 
 export default function RootLayout({
@@ -31,7 +33,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body>
         <AppRouterCacheProvider>
-          <ThemeProvider theme={theme}>
+          <ThemeProvider theme={nightTheme}>
             <CssBaseline enableColorScheme />
             {children}
           </ThemeProvider>

@@ -10,7 +10,7 @@ import Typography from "@mui/material/Typography";
 import NextLink from "@/components/app/NextLink";
 import { cardSx, NightPage } from "@/components/app/NightPage";
 import { useNotices } from "@/components/app/notices";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import { ExportButton } from "./export-sheet";
 

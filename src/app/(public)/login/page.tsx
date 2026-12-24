@@ -1,17 +1,15 @@
-import BoltRounded from "@mui/icons-material/BoltRounded";
+import type { Metadata } from "next";
+
 import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
-import Container from "@mui/material/Container";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 
 import { redirectIfAuthenticated } from "@/features/auth/session";
+import { night } from "@/night";
 
 import { LoginForm } from "./login-form";
 
-export const metadata = {
-  title: "Login",
+export const metadata: Metadata = {
+  title: "Sign in",
 };
 
 export default async function LoginPage() {
@@ -21,53 +19,53 @@ export default async function LoginPage() {
     <Box
       component="main"
       sx={{
+        position: "relative",
         minHeight: "100dvh",
-        display: "flex",
-        alignItems: "center",
-        py: 5,
+        overflow: "hidden",
+        px: 4,
+        pt: "max(204px, 24dvh)",
+        pb: 6,
       }}
     >
-      <Container maxWidth="sm" sx={{ px: 2 }}>
-        <Stack spacing={3.5}>
-          <Stack spacing={1.25}>
-            <Chip
-              icon={<BoltRounded />}
-              label="Seeded account access"
-              color="primary"
-              variant="outlined"
-              sx={{ alignSelf: "flex-start" }}
-            />
-            <Stack spacing={1}>
-              <Typography variant="h1">Focused logging, no noise.</Typography>
-              <Typography color="text.secondary" sx={{ maxWidth: "36ch" }}>
-                Sign in to the workout logger and keep the session flow ready
-                for the next set.
-              </Typography>
-            </Stack>
-          </Stack>
+      <WeightPlate />
+      <Box sx={{ position: "relative", maxWidth: 400, mx: "auto" }}>
+        <Typography
+          component="h1"
+          sx={{
+            mb: 6,
+            fontSize: 34,
+            fontWeight: 650,
+            lineHeight: 1.2,
+            letterSpacing: "-0.04em",
+          }}
+        >
+          Sign in
+        </Typography>
+        <LoginForm />
+      </Box>
+    </Box>
+  );
+}
 
-          <Paper
-            component="section"
-            elevation={0}
-            sx={{
-              borderRadius: "10px",
-              px: 2.75,
-              py: 3.25,
-            }}
-          >
-            <Stack spacing={2.5}>
-              <Stack spacing={1}>
-                <Typography variant="h2">Sign in</Typography>
-                <Typography color="text.secondary">
-                  Use your seeded email and password to enter the protected app.
-                </Typography>
-              </Stack>
-
-              <LoginForm />
-            </Stack>
-          </Paper>
-        </Stack>
-      </Container>
+/** Decoration: a weight plate that rolls in from the corner. */
+function WeightPlate() {
+  return (
+    <Box
+      component="svg"
+      aria-hidden
+      viewBox="0 0 230 230"
+      sx={{
+        position: "absolute",
+        top: -60,
+        right: -30,
+        width: 230,
+        height: 230,
+      }}
+    >
+      <circle cx="115" cy="115" r="113" fill={night.hero} />
+      <circle cx="115" cy="115" r="84" fill={night.track} />
+      <circle cx="115" cy="115" r="50" fill={night.accent} />
+      <circle cx="115" cy="115" r="17" fill={night.hero} />
     </Box>
   );
 }

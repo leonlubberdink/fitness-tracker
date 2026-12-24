@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import NextLink from "./NextLink";
 

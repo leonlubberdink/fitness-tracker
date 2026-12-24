@@ -10,7 +10,7 @@ import IconButton from "@mui/material/IconButton";
 
 import { stepValue } from "@/features/workouts/set-format";
 import type { ExerciseUnit } from "@/lib/exercise-units";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import { selectWorkoutInputValueOnFocus } from "./numeric-input-behavior";
 
@@ -43,12 +43,11 @@ function StepperField({
   );
 
   return (
-    <Box
-      component="label"
-      sx={{ flex: 1, minWidth: 0, display: "block", textAlign: "center" }}
-    >
+    // Not a label element: a tap on it would press its first button.
+    <Box sx={{ flex: 1, minWidth: 0, textAlign: "center" }}>
       <Box
         component="span"
+        aria-hidden
         sx={{ display: "block", mb: 1.5, fontSize: 13, color: night.muted }}
       >
         {label}

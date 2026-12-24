@@ -10,11 +10,6 @@ test.describe("authentication", () => {
 
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await expect(
-      page.getByText(
-        "Use your seeded email and password to enter the protected app.",
-      ),
-    ).toBeVisible();
   });
 
   test("signs in and signs out with the seeded user", async ({ page }) => {

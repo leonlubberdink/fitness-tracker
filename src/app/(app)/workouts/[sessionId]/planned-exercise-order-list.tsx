@@ -13,7 +13,7 @@ import {
   type DropResult,
 } from "@hello-pangea/dnd";
 
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 type PlannedExerciseItem = {
   id: string;

@@ -46,7 +46,7 @@ import {
   updatePlanDetailsAction,
   upsertPlanWorkoutAction,
 } from "@/features/plans/actions";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 export type PlanListItem = { id: string; name: string; statusLabel: string };
 

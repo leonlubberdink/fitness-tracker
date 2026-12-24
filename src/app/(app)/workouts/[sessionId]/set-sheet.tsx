@@ -7,7 +7,7 @@ import Button from "@mui/material/Button";
 
 import type { ExerciseUnit } from "@/lib/exercise-units";
 import type { RepsBasis, SetType } from "@/lib/training-metadata";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import { ChoiceButton, RepsLeft, SetSteppers } from "./controls";
 

@@ -15,7 +15,7 @@ import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
 
 import { BodyweightForm } from "@/components/app/BodyweightForm";
-import { FormStatusButton } from "@/components/app/FormStatusButtons";
+import { FormStatusButton } from "@/components/app/FormStatusButton";
 import NextLink from "@/components/app/NextLink";
 import { cardSx, NightPage } from "@/components/app/NightPage";
 import { useNotices } from "@/components/app/notices";
@@ -24,7 +24,7 @@ import {
   useServerAction,
   type ServerAction,
 } from "@/components/app/use-server-action";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 export type TodayWeekDay = {
   /** "Monday" */
@@ -326,7 +326,7 @@ export function TodayScreen({
           {email}
         </Typography>
         <form action={logoutAction}>
-          <FormStatusButton type="submit" variant="outlined" fullWidth>
+          <FormStatusButton variant="outlined" fullWidth>
             Log out
           </FormStatusButton>
         </form>

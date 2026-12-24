@@ -20,7 +20,7 @@ import type {
   StatisticsExerciseProgression,
   StatisticsWeeklyTrendPoint,
 } from "@/features/statistics/core";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import { ExportButton } from "../history/export-sheet";
 import {

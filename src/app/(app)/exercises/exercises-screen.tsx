@@ -21,7 +21,7 @@ import {
   updateExerciseAction,
 } from "@/features/exercises/actions";
 import { EXERCISE_UNITS, type ExerciseUnit } from "@/lib/exercise-units";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import { ExerciseFinder, type ExerciseItem } from "./exercise-finder";
 

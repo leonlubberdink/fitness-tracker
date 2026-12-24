@@ -20,7 +20,7 @@ import {
   createWorkoutTemplateAction,
   startWorkoutFromTemplateAction,
 } from "@/features/workout-templates/actions";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 type WorkoutListItem = {
   id: string;

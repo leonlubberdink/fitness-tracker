@@ -5,7 +5,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { usePathname } from "next/navigation";
 
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 import NextLink from "./NextLink";
 import { getPrimaryNavValue, primaryAppNavItems } from "./appNavigation";

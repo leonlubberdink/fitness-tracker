@@ -12,7 +12,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 
 import { type ExerciseUnit } from "@/lib/exercise-units";
-import { night } from "@/nightTheme";
+import { night } from "@/night";
 
 export type ExerciseOption = {
   id: string;
