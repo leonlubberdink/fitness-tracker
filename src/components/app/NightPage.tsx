@@ -45,13 +45,9 @@ export function NightPage({
     <ThemeProvider theme={nightTheme}>
       <GlobalStyles
         styles={{
-          ".app-header, .app-tabs": { display: "none !important" },
           ...(footer
             ? { ".app-bottom-navigation": { display: "none !important" } }
             : null),
-          [nightTheme.breakpoints.down("md")]: {
-            ".app-bar": { display: "none !important" },
-          },
           body: {
             backgroundColor: `${night.background} !important`,
             backgroundImage: "none !important",

@@ -12,6 +12,8 @@ export const night = {
   control: "#1c2940",
   line: "#26334c",
   track: "#2b3c5c",
+  /** Bars and marks that are not the active one. */
+  mark: "#5a6f96",
   text: "#f3f6ff",
   muted: "#a9b6cb",
   accent: "#ffb36b",

@@ -79,29 +79,37 @@ test.describe("workout and history flow", () => {
     await nextTime.getByRole("button", { name: "Same" }).click();
     await page.getByRole("button", { name: "Finish workout" }).click();
     await expect(page).toHaveURL("/history");
-    await expect(
-      page.getByRole("heading", { name: "History", exact: true }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: /2 exercises 3 sets/i }).click();
-    await expect(
-      page.getByText(firstExercise, { exact: true }).first(),
-    ).toBeVisible();
-    await expect(
-      page.getByText(secondExercise, { exact: true }).first(),
-    ).toBeVisible();
 
-    await page.getByLabel("Template name").fill(savedTemplateName);
-    await page.getByRole("button", { name: "Save template" }).click();
-    await expect(page.getByText("Workout saved as a template.")).toBeVisible();
+    // The list shows the workout by name, its page shows every set.
+    await page.getByRole("link", { name: new RegExp(templateName) }).click();
+    await expect(
+      page.getByRole("heading", { name: templateName }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("list", { name: `Sets of ${firstExercise}` }),
+    ).toHaveText(/100 × 5.*100 × 5/);
+    await expect(
+      page.getByRole("list", { name: `Sets of ${secondExercise}` }),
+    ).toHaveText(/90 sec/);
 
+    const options = page.getByRole("button", {
+      name: "Save as workout or delete",
+    });
+    await options.click();
+    await page.getByRole("button", { name: "Save as a new workout" }).click();
+    await page.getByLabel("Name").fill(savedTemplateName);
+    await page.getByRole("button", { name: "Save workout" }).click();
+    await expect(page.getByText("Saved as a new workout.")).toBeVisible();
+
+    await options.click();
+    await page.getByRole("button", { name: "Delete from history" }).click();
     await page
-      .getByRole("button", { name: "Delete workout from history", exact: true })
+      .getByRole("dialog", { name: "Delete this workout?" })
+      .getByRole("button", { name: "Delete" })
       .click();
+    await expect(page).toHaveURL(/\/history(\?|$)/);
     await expect(
-      page.getByRole("heading", {
-        name: "No finished workouts yet.",
-        exact: true,
-      }),
+      page.getByText("Your finished workouts appear here."),
     ).toBeVisible();
   });
 });

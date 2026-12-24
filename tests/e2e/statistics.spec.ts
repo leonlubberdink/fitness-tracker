@@ -15,14 +15,28 @@ test.describe("statistics", () => {
     page,
   }) => {
     await page.goto("/statistics");
-    await expect(page.getByRole("heading", { name: "Statistics" })).toBeVisible();
-    await expect(page.getByText("Overall volume over time")).toBeVisible();
+    await page
+      .getByRole("button", { name: /choose another exercise$/ })
+      .click();
+    await page
+      .getByRole("dialog", { name: "Choose an exercise" })
+      .getByRole("button", { name: /^Barbell Bench Press/ })
+      .click();
 
-    await page.goto("/statistics?exercise=snapshot%3Abarbell%20bench%20press");
+    const exercise = page.getByRole("region", { name: "Barbell Bench Press" });
+    await expect(exercise.getByText(/^Heaviest set/)).toBeVisible();
+    await exercise.getByRole("button", { name: "See every workout" }).click();
+    const workouts = page.getByRole("dialog", { name: "Barbell Bench Press" });
+    await expect(
+      workouts.getByRole("cell", { name: /kg · \d+ reps/ }).first(),
+    ).toBeVisible();
+    await workouts.getByRole("button", { name: "Close" }).click();
 
-    await expect(page.getByText("Selected exercise")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Barbell Bench Press" })).toBeVisible();
-    await expect(page.getByText("Best ever:").first()).toBeVisible();
-    await expect(page.getByText(/Best that day:/).first()).toBeVisible();
+    await page.getByRole("button", { name: /^Weekly volume/ }).click();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Weekly volume" })
+        .getByRole("columnheader", { name: "Volume" }),
+    ).toBeVisible();
   });
 });

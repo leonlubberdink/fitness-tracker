@@ -100,7 +100,6 @@ export type StatisticsExerciseSessionDetail = {
 
 export type StatisticsExerciseProgression = {
   category: string;
-  chartHelpText: string;
   chartMetric: "duration" | "load" | "reps";
   chartMetricLabel: string;
   details: StatisticsExerciseSessionDetail[];
@@ -486,6 +485,14 @@ export function buildExerciseOptions(currentSessions: StatisticsSession[]) {
     .sort((left, right) => left.label.localeCompare(right.label, "en"));
 }
 
+function getMostTrainedExercise(options: StatisticsExerciseOption[]) {
+  return options.reduce<StatisticsExerciseOption | null>(
+    (best, option) =>
+      best && best.sessionCount >= option.sessionCount ? best : option,
+    null,
+  );
+}
+
 export function buildExerciseProgression(
   currentSessions: StatisticsSession[],
   exerciseKey: string | null,
@@ -603,19 +610,13 @@ export function buildExerciseProgression(
 
   return {
     category: latestSession.category,
-    chartHelpText:
-      latestSession.unit === "kg"
-        ? "Line shows the heaviest logged set in each finished workout."
-        : latestSession.unit === "time"
-          ? "Line shows the longest logged set in each finished workout."
-          : "Line shows the highest effective load in each finished workout.",
     chartMetric,
     chartMetricLabel:
       latestSession.unit === "kg"
-        ? "Best load"
+        ? "Heaviest set"
         : latestSession.unit === "time"
-          ? "Longest duration"
-          : "Best effective load",
+          ? "Longest set"
+          : "Heaviest with bodyweight",
     details: [...matchingSessions]
       .reverse()
       .map(
@@ -691,11 +692,9 @@ export function getStatisticsPageDataFromSessions(
         )
       : [];
   const exerciseOptions = buildExerciseOptions(currentSessions);
-  const safeExerciseKey = exerciseOptions.some(
-    (option) => option.key === exerciseKey,
-  )
-    ? (exerciseKey ?? null)
-    : null;
+  const selectedOption =
+    exerciseOptions.find((option) => option.key === exerciseKey) ??
+    getMostTrainedExercise(exerciseOptions);
 
   return {
     bodyweightTrend: buildBodyweightTrend(currentSessions),
@@ -703,7 +702,7 @@ export function getStatisticsPageDataFromSessions(
     hasCompletedWorkouts: recordedSessions.length > 0,
     selectedExercise: buildExerciseProgression(
       currentSessions,
-      safeExerciseKey,
+      selectedOption?.key ?? null,
     ),
     summary: buildSummary(currentSessions, previousSessions, window),
     weeklyTrend: buildWeeklyTrend(currentSessions, window),
