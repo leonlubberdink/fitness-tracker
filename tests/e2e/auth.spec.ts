@@ -21,8 +21,9 @@ test.describe("authentication", () => {
     const credentials = getE2ECredentials();
     await loginAsE2EUser(page, credentials);
     await page.getByRole("button", { name: "Account" }).click();
-    await expect(page.getByText(credentials.email)).toBeVisible();
-    await page.getByRole("button", { name: "Log out" }).click();
+    const account = page.getByRole("dialog", { name: "Account" });
+    await expect(account.getByText(credentials.email)).toBeVisible();
+    await account.getByRole("button", { name: "Log out" }).click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   });
